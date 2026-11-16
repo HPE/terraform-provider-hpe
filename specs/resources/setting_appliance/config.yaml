@@ -136,6 +136,14 @@ setting_appliance:
     - disable_zone_types
     - enable_all_zone_types
     - enable_zone_types
+    # hostProfileComplianceScheduleId (components/schemas/applianceSettings.yaml,
+    # applianceSettingsUpdate.yaml): the execute schedule that times host
+    # profile compliance scans, added to the API for 9.1. Kept out until the
+    # resource supports it deliberately -- a schedule reference with clearable
+    # semantics (blank falls back to the built-in daily schedule), a null
+    # read, and a test against an appliance that has host profiles -- rather
+    # than surfacing through a regeneration with no behaviour behind it.
+    - host_profile_compliance_schedule_id
   overrides:
     appliance_url:
       computed_optional_required: computed_optional
