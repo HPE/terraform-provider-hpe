@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 )
 
@@ -3211,8 +3212,8 @@ type ApiListTasksRequest struct {
 	direction  *string
 	phrase     *string
 	name       *string
-	labels     *string
-	allLabels  *string
+	labels     *[]string
+	allLabels  *[]string
 }
 
 // If specified will return all tasks by &#x60;task type&#x60; code. Refer to &#x60;Task Types&#x60; API for up to date listings.
@@ -3257,14 +3258,14 @@ func (r ApiListTasksRequest) Name(name string) ApiListTasksRequest {
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListTasksRequest) Labels(labels string) ApiListTasksRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListTasksRequest) Labels(labels []string) ApiListTasksRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListTasksRequest) AllLabels(allLabels string) ApiListTasksRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListTasksRequest) AllLabels(allLabels []string) ApiListTasksRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -3344,10 +3345,26 @@ func (a *AutomationAPIService) ListTasksExecute(r ApiListTasksRequest) (*ListTas
 		parameterAddToHeaderOrQuery(localVarQueryParams, "name", r.name, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -3432,8 +3449,8 @@ type ApiListWorkflowsRequest struct {
 	direction  *string
 	phrase     *string
 	name       *string
-	labels     *string
-	allLabels  *string
+	labels     *[]string
+	allLabels  *[]string
 	type_      *string
 }
 
@@ -3473,14 +3490,14 @@ func (r ApiListWorkflowsRequest) Name(name string) ApiListWorkflowsRequest {
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListWorkflowsRequest) Labels(labels string) ApiListWorkflowsRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListWorkflowsRequest) Labels(labels []string) ApiListWorkflowsRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListWorkflowsRequest) AllLabels(allLabels string) ApiListWorkflowsRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListWorkflowsRequest) AllLabels(allLabels []string) ApiListWorkflowsRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -3563,10 +3580,26 @@ func (a *AutomationAPIService) ListWorkflowsExecute(r ApiListWorkflowsRequest) (
 		parameterAddToHeaderOrQuery(localVarQueryParams, "name", r.name, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	if r.type_ != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "type", r.type_, "form", "")

@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 )
 
@@ -565,8 +566,8 @@ type ApiListClusterLayoutsRequest struct {
 	direction     *string
 	phrase        *string
 	provisionType *string
-	labels        *string
-	allLabels     *string
+	labels        *[]string
+	allLabels     *[]string
 }
 
 // Maximum number of records to return
@@ -605,14 +606,14 @@ func (r ApiListClusterLayoutsRequest) ProvisionType(provisionType string) ApiLis
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListClusterLayoutsRequest) Labels(labels string) ApiListClusterLayoutsRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListClusterLayoutsRequest) Labels(labels []string) ApiListClusterLayoutsRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListClusterLayoutsRequest) AllLabels(allLabels string) ApiListClusterLayoutsRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListClusterLayoutsRequest) AllLabels(allLabels []string) ApiListClusterLayoutsRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -689,10 +690,26 @@ func (a *ClusterLayoutsAPIService) ListClusterLayoutsExecute(r ApiListClusterLay
 		parameterAddToHeaderOrQuery(localVarQueryParams, "provisionType", r.provisionType, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}

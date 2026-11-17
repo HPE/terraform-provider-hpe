@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -1051,7 +1052,7 @@ type ApiListCloudsRequest struct {
 	direction      *string
 	phrase         *string
 	name           *string
-	labels         *string
+	labels         *[]string
 	includeTenants *bool
 	tenantId       *int64
 }
@@ -1110,8 +1111,8 @@ func (r ApiListCloudsRequest) Name(name string) ApiListCloudsRequest {
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListCloudsRequest) Labels(labels string) ApiListCloudsRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListCloudsRequest) Labels(labels []string) ApiListCloudsRequest {
 	r.labels = &labels
 	return r
 }
@@ -1209,7 +1210,15 @@ func (a *CloudsAPIService) ListCloudsExecute(r ApiListCloudsRequest) (*ListCloud
 		parameterAddToHeaderOrQuery(localVarQueryParams, "name", r.name, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.includeTenants != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "includeTenants", r.includeTenants, "form", "")

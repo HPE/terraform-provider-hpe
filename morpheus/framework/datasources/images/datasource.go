@@ -328,12 +328,15 @@ func (p serverSideParams) apply(
 		apiReq = apiReq.IncludeSystemImage(*p.includeSystemImage)
 	}
 
+	// The API takes several labels; this data source's attributes are single
+	// strings, kept for compatibility, so the one value is sent as a list of
+	// one.
 	if p.labels != nil {
-		apiReq = apiReq.Labels(*p.labels)
+		apiReq = apiReq.Labels([]string{*p.labels})
 	}
 
 	if p.allLabels != nil {
-		apiReq = apiReq.AllLabels(*p.allLabels)
+		apiReq = apiReq.AllLabels([]string{*p.allLabels})
 	}
 
 	if p.sort != nil {

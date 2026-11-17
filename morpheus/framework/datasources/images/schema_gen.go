@@ -25,8 +25,8 @@ func ImagesDataSourceSchema(ctx context.Context) schema.Schema {
 			"all_labels": schema.StringAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Filter by label, requiring every given label to be present rather than any.",
-				MarkdownDescription: "Filter by label, requiring every given label to be present rather than any.",
+				Description:         "Filter by a label that must be present. With one label this is the same as `labels`; the API distinguishes the two only when given several labels, which this attribute's type does not allow.",
+				MarkdownDescription: "Filter by a label that must be present. With one label this is the same as `labels`; the API distinguishes the two only when given several labels, which this attribute's type does not allow.",
 			},
 			"description": schema.SetAttribute{
 				ElementType:         types.StringType,
@@ -312,8 +312,8 @@ func ImagesDataSourceSchema(ctx context.Context) schema.Schema {
 			"labels": schema.StringAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Filter by label. Images carrying any of the given labels match.",
-				MarkdownDescription: "Filter by label. Images carrying any of the given labels match.",
+				Description:         "Filter by a label. Only images carrying it are returned; matching is case-insensitive.",
+				MarkdownDescription: "Filter by a label. Only images carrying it are returned; matching is case-insensitive.",
 			},
 			"phrase": schema.StringAttribute{
 				Optional:            true,

@@ -2163,8 +2163,8 @@ type ApiListInstanceTypesRequest struct {
 	name       *string
 	code       *string
 	featured   *bool
-	labels     *string
-	allLabels  *string
+	labels     *[]string
+	allLabels  *[]string
 	details    *bool
 }
 
@@ -2216,14 +2216,14 @@ func (r ApiListInstanceTypesRequest) Featured(featured bool) ApiListInstanceType
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListInstanceTypesRequest) Labels(labels string) ApiListInstanceTypesRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListInstanceTypesRequest) Labels(labels []string) ApiListInstanceTypesRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListInstanceTypesRequest) AllLabels(allLabels string) ApiListInstanceTypesRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListInstanceTypesRequest) AllLabels(allLabels []string) ApiListInstanceTypesRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -2312,10 +2312,26 @@ func (a *LibraryAPIService) ListInstanceTypesExecute(r ApiListInstanceTypesReque
 		parameterAddToHeaderOrQuery(localVarQueryParams, "featured", r.featured, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	if r.details != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "details", r.details, "form", "")
@@ -2405,8 +2421,8 @@ type ApiListLayoutsRequest struct {
 	name          *string
 	code          *string
 	provisionType *string
-	labels        *string
-	allLabels     *string
+	labels        *[]string
+	allLabels     *[]string
 }
 
 // Maximum number of records to return
@@ -2457,14 +2473,14 @@ func (r ApiListLayoutsRequest) ProvisionType(provisionType string) ApiListLayout
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListLayoutsRequest) Labels(labels string) ApiListLayoutsRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListLayoutsRequest) Labels(labels []string) ApiListLayoutsRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListLayoutsRequest) AllLabels(allLabels string) ApiListLayoutsRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListLayoutsRequest) AllLabels(allLabels []string) ApiListLayoutsRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -2547,10 +2563,26 @@ func (a *LibraryAPIService) ListLayoutsExecute(r ApiListLayoutsRequest) (*ListLa
 		parameterAddToHeaderOrQuery(localVarQueryParams, "provisionType", r.provisionType, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -2635,8 +2667,8 @@ type ApiListOptionListsRequest struct {
 	direction  *string
 	phrase     *string
 	name       *string
-	labels     *string
-	allLabels  *string
+	labels     *[]string
+	allLabels  *[]string
 }
 
 // Maximum number of records to return
@@ -2675,14 +2707,14 @@ func (r ApiListOptionListsRequest) Name(name string) ApiListOptionListsRequest {
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListOptionListsRequest) Labels(labels string) ApiListOptionListsRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListOptionListsRequest) Labels(labels []string) ApiListOptionListsRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListOptionListsRequest) AllLabels(allLabels string) ApiListOptionListsRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListOptionListsRequest) AllLabels(allLabels []string) ApiListOptionListsRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -2759,10 +2791,26 @@ func (a *LibraryAPIService) ListOptionListsExecute(r ApiListOptionListsRequest) 
 		parameterAddToHeaderOrQuery(localVarQueryParams, "name", r.name, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -3038,8 +3086,8 @@ type ApiListScriptsRequest struct {
 	sort        *string
 	direction   *string
 	phrase      *string
-	labels      *string
-	allLabels   *string
+	labels      *[]string
+	allLabels   *[]string
 	scriptType  *string
 	scriptPhase *string
 }
@@ -3074,14 +3122,14 @@ func (r ApiListScriptsRequest) Phrase(phrase string) ApiListScriptsRequest {
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListScriptsRequest) Labels(labels string) ApiListScriptsRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListScriptsRequest) Labels(labels []string) ApiListScriptsRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListScriptsRequest) AllLabels(allLabels string) ApiListScriptsRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListScriptsRequest) AllLabels(allLabels []string) ApiListScriptsRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -3169,10 +3217,26 @@ func (a *LibraryAPIService) ListScriptsExecute(r ApiListScriptsRequest) (*ListSc
 		parameterAddToHeaderOrQuery(localVarQueryParams, "phrase", r.phrase, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	if r.scriptType != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "scriptType", r.scriptType, "form", "")
@@ -3271,8 +3335,8 @@ type ApiListVirtualImagesRequest struct {
 	sort               *string
 	direction          *string
 	tagsName           *string
-	labels             *string
-	allLabels          *string
+	labels             *[]string
+	allLabels          *[]string
 }
 
 // Maximum number of records to return
@@ -3359,14 +3423,14 @@ func (r ApiListVirtualImagesRequest) TagsName(tagsName string) ApiListVirtualIma
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListVirtualImagesRequest) Labels(labels string) ApiListVirtualImagesRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListVirtualImagesRequest) Labels(labels []string) ApiListVirtualImagesRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListVirtualImagesRequest) AllLabels(allLabels string) ApiListVirtualImagesRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListVirtualImagesRequest) AllLabels(allLabels []string) ApiListVirtualImagesRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -3494,10 +3558,26 @@ func (a *LibraryAPIService) ListVirtualImagesExecute(r ApiListVirtualImagesReque
 		parameterAddToHeaderOrQuery(localVarQueryParams, "tags.name", r.tagsName, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}

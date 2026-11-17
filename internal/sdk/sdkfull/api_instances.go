@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -5098,39 +5099,53 @@ func (a *InstancesAPIService) ListInstanceTypesProvisioningExecute(r ApiListInst
 }
 
 type ApiListInstancesRequest struct {
-	ctx             context.Context
-	ApiService      *InstancesAPIService
-	max             *int64
-	offset          *int64
-	name            *string
-	phrase          *string
-	zoneId          *int64
-	siteId          *int64
-	planId          *int64
-	serverId        *int64
-	parentServerId  *int64
-	instanceType    *string
-	lastUpdated     *time.Time
-	createdBy       *int64
-	agentInstalled  *bool
-	status          *string
-	environment     *string
-	showDeleted     *bool
-	deleted         *bool
-	expireDate      *string
-	expireDateMin   *string
-	expireDays      *string
-	expireDaysMin   *string
-	shutdownDate    *string
-	shutdownDateMin *string
-	shutdownDays    *string
-	shutdownDaysMin *string
-	labels          *string
-	allLabels       *string
-	tagsName        *string
-	details         *bool
-	includeTenants  *bool
-	tenantId        *int64
+	ctx              context.Context
+	ApiService       *InstancesAPIService
+	max              *int64
+	offset           *int64
+	sort             *string
+	direction        *string
+	id               *[]int64
+	uuid             *[]string
+	name             *string
+	displayName      *[]string
+	externalName     *[]string
+	description      *[]string
+	phrase           *string
+	zoneId           *int64
+	siteId           *int64
+	planId           *int64
+	plan             *[]string
+	planCode         *[]string
+	serverId         *int64
+	parentServerId   *int64
+	containerId      *[]int64
+	instanceType     *string
+	instanceCategory *[]string
+	lastUpdated      *time.Time
+	createdBy        *int64
+	agentInstalled   *bool
+	status           *string
+	environment      *string
+	instanceLevel    *string
+	includeSystem    *bool
+	showDeleted      *bool
+	deleted          *bool
+	expireDate       *string
+	expireDateMin    *string
+	expireDays       *string
+	expireDaysMin    *string
+	shutdownDate     *string
+	shutdownDateMin  *string
+	shutdownDays     *string
+	shutdownDaysMin  *string
+	labels           *[]string
+	allLabels        *[]string
+	tagsName         *string
+	details          *bool
+	summaryDetails   *bool
+	includeTenants   *bool
+	tenantId         *int64
 }
 
 // Maximum number of records to return
@@ -5145,9 +5160,51 @@ func (r ApiListInstancesRequest) Offset(offset int64) ApiListInstancesRequest {
 	return r
 }
 
+// Sort order, the name of the property to sort by
+func (r ApiListInstancesRequest) Sort(sort string) ApiListInstancesRequest {
+	r.sort = &sort
+	return r
+}
+
+// Sort direction, use &#39;desc&#39; to reverse sort
+func (r ApiListInstancesRequest) Direction(direction string) ApiListInstancesRequest {
+	r.direction = &direction
+	return r
+}
+
+// Filter by instance ID. Repeatable — supply the parameter more than once to fetch several instances in one request, for example &#x60;?id&#x3D;94&amp;id&#x3D;95&#x60;.  Optional. When omitted, instances are not restricted by ID and all instances matching the other filters are returned.
+func (r ApiListInstancesRequest) Id(id []int64) ApiListInstancesRequest {
+	r.id = &id
+	return r
+}
+
+// Filter by instance UUID. Repeatable — supply the parameter more than once to fetch several instances in one request. Matching is exact.  Optional. When omitted, instances are not restricted by UUID.
+func (r ApiListInstancesRequest) Uuid(uuid []string) ApiListInstancesRequest {
+	r.uuid = &uuid
+	return r
+}
+
 // Filter by name
 func (r ApiListInstancesRequest) Name(name string) ApiListInstancesRequest {
 	r.name = &name
+	return r
+}
+
+// Filter by display name. Repeatable — supply the parameter more than once to match any of several display names.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?displayName&#x3D;web-%&#x60;. This is not a regular expression.  Optional. When omitted, no display name filter is applied.
+func (r ApiListInstancesRequest) DisplayName(displayName []string) ApiListInstancesRequest {
+	r.displayName = &displayName
+	return r
+}
+
+// Filter by the instance&#39;s underlying &#x60;name&#x60; — the value the API returns as &#x60;name&#x60; — ignoring any display name. Repeatable — supply the parameter more than once to match any of several names.  Use this rather than &#x60;name&#x60; when instances carry display names: &#x60;name&#x60; matches &#x60;displayName&#x60; where one is set and only falls back to &#x60;name&#x60; where there is none, whereas this parameter always matches &#x60;name&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?externalName&#x3D;web-%&#x60;. This is not a regular expression.  Optional. When omitted, no filter is applied.
+func (r ApiListInstancesRequest) ExternalName(externalName []string) ApiListInstancesRequest {
+	r.externalName = &externalName
+	return r
+}
+
+// Filter by description. Repeatable — supply the parameter more than once to match any of several descriptions.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?description&#x3D;%production%&#x60;. This is not a regular expression.  Optional. When omitted, no description filter is applied.
+func (r ApiListInstancesRequest) Description(description []string) ApiListInstancesRequest {
+	r.description = &description
 	return r
 }
 
@@ -5175,6 +5232,18 @@ func (r ApiListInstancesRequest) PlanId(planId int64) ApiListInstancesRequest {
 	return r
 }
 
+// Filter by service plan name. Repeatable — supply the parameter more than once to match any of several plans.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?plan&#x3D;2 CPU%&#x60;. This is not a regular expression. To filter by plan ID or code use &#x60;planId&#x60; or &#x60;planCode&#x60;.  Optional. When omitted, no plan filter is applied.
+func (r ApiListInstancesRequest) Plan(plan []string) ApiListInstancesRequest {
+	r.plan = &plan
+	return r
+}
+
+// Filter by service plan code. Repeatable — supply the parameter more than once to match any of several plans.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?planCode&#x3D;vm-%&#x60;. This is not a regular expression. To filter by plan ID or name use &#x60;planId&#x60; or &#x60;plan&#x60;.  Optional. When omitted, no plan filter is applied.
+func (r ApiListInstancesRequest) PlanCode(planCode []string) ApiListInstancesRequest {
+	r.planCode = &planCode
+	return r
+}
+
 // The Server ID for Filtering
 func (r ApiListInstancesRequest) ServerId(serverId int64) ApiListInstancesRequest {
 	r.serverId = &serverId
@@ -5187,9 +5256,21 @@ func (r ApiListInstancesRequest) ParentServerId(parentServerId int64) ApiListIns
 	return r
 }
 
+// Filter by container ID: returns the instances that own any of the given containers. Repeatable — supply the parameter more than once to match several containers.  Optional. When omitted, instances are not restricted by container.
+func (r ApiListInstancesRequest) ContainerId(containerId []int64) ApiListInstancesRequest {
+	r.containerId = &containerId
+	return r
+}
+
 // The Instance Type Code for Filtering
 func (r ApiListInstancesRequest) InstanceType(instanceType string) ApiListInstancesRequest {
 	r.instanceType = &instanceType
+	return r
+}
+
+// Filter by the category of the instance type, for example &#x60;os&#x60; or &#x60;web&#x60;. Repeatable — supply the parameter more than once to match any of several categories. Matching is exact. To filter by the instance type itself use &#x60;instanceType&#x60;.  Optional. When omitted, no category filter is applied.
+func (r ApiListInstancesRequest) InstanceCategory(instanceCategory []string) ApiListInstancesRequest {
+	r.instanceCategory = &instanceCategory
 	return r
 }
 
@@ -5220,6 +5301,18 @@ func (r ApiListInstancesRequest) Status(status string) ApiListInstancesRequest {
 // The environment for filtering.
 func (r ApiListInstancesRequest) Environment(environment string) ApiListInstancesRequest {
 	r.environment = &environment
+	return r
+}
+
+// Filter by instance level, for example &#x60;user&#x60; (the level of provisioned instances), &#x60;system&#x60; or &#x60;vdi&#x60;. Matching is exact.  System instances are excluded unless &#x60;includeSystem&#x3D;true&#x60; is also passed, so &#x60;instanceLevel&#x3D;system&#x60; on its own returns nothing.
+func (r ApiListInstancesRequest) InstanceLevel(instanceLevel string) ApiListInstancesRequest {
+	r.instanceLevel = &instanceLevel
+	return r
+}
+
+// If true, system-level instances (&#x60;instanceLevel&#x60; of &#x60;system&#x60;), which are excluded by default, are included in the results. Only honoured for the master tenant; other tenants never see system instances.
+func (r ApiListInstancesRequest) IncludeSystem(includeSystem bool) ApiListInstancesRequest {
+	r.includeSystem = &includeSystem
 	return r
 }
 
@@ -5283,14 +5376,14 @@ func (r ApiListInstancesRequest) ShutdownDaysMin(shutdownDaysMin string) ApiList
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListInstancesRequest) Labels(labels string) ApiListInstancesRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListInstancesRequest) Labels(labels []string) ApiListInstancesRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListInstancesRequest) AllLabels(allLabels string) ApiListInstancesRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListInstancesRequest) AllLabels(allLabels []string) ApiListInstancesRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -5304,6 +5397,12 @@ func (r ApiListInstancesRequest) TagsName(tagsName string) ApiListInstancesReque
 // Include details&#x3D;true to return more details about the instance and its container(s) and server(s), ie. instancePrice, apps, powerSchedule, isScalable, instanceThreshold, containerDetails.server.
 func (r ApiListInstancesRequest) Details(details bool) ApiListInstancesRequest {
 	r.details = &details
+	return r
+}
+
+// Include a summary of each instance&#39;s containers as &#x60;containerDetails&#x60; (the default). Pass &#x60;summaryDetails&#x3D;false&#x60; to omit &#x60;containerDetails&#x60; for a lighter response when listing many instances. Has no effect when &#x60;details&#x3D;true&#x60;, which returns the full container details instead.
+func (r ApiListInstancesRequest) SummaryDetails(summaryDetails bool) ApiListInstancesRequest {
+	r.summaryDetails = &summaryDetails
 	return r
 }
 
@@ -5372,8 +5471,75 @@ func (a *InstancesAPIService) ListInstancesExecute(r ApiListInstancesRequest) (*
 		var defaultValue int64 = 0
 		r.offset = &defaultValue
 	}
+	if r.sort != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "sort", r.sort, "form", "")
+	} else {
+		var defaultValue string = "name"
+		r.sort = &defaultValue
+	}
+	if r.direction != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "direction", r.direction, "form", "")
+	} else {
+		var defaultValue string = "asc"
+		r.direction = &defaultValue
+	}
+	if r.id != nil {
+		t := *r.id
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "id", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "id", t, "form", "multi")
+		}
+	}
+	if r.uuid != nil {
+		t := *r.uuid
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "uuid", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "uuid", t, "form", "multi")
+		}
+	}
 	if r.name != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "name", r.name, "form", "")
+	}
+	if r.displayName != nil {
+		t := *r.displayName
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "displayName", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "displayName", t, "form", "multi")
+		}
+	}
+	if r.externalName != nil {
+		t := *r.externalName
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "externalName", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "externalName", t, "form", "multi")
+		}
+	}
+	if r.description != nil {
+		t := *r.description
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "description", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "description", t, "form", "multi")
+		}
 	}
 	if r.phrase != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "phrase", r.phrase, "form", "")
@@ -5387,14 +5553,58 @@ func (a *InstancesAPIService) ListInstancesExecute(r ApiListInstancesRequest) (*
 	if r.planId != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "planId", r.planId, "form", "")
 	}
+	if r.plan != nil {
+		t := *r.plan
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "plan", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "plan", t, "form", "multi")
+		}
+	}
+	if r.planCode != nil {
+		t := *r.planCode
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "planCode", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "planCode", t, "form", "multi")
+		}
+	}
 	if r.serverId != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "serverId", r.serverId, "form", "")
 	}
 	if r.parentServerId != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "parentServerId", r.parentServerId, "form", "")
 	}
+	if r.containerId != nil {
+		t := *r.containerId
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "containerId", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "containerId", t, "form", "multi")
+		}
+	}
 	if r.instanceType != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "instanceType", r.instanceType, "form", "")
+	}
+	if r.instanceCategory != nil {
+		t := *r.instanceCategory
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "instanceCategory", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "instanceCategory", t, "form", "multi")
+		}
 	}
 	if r.lastUpdated != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "lastUpdated", r.lastUpdated, "form", "")
@@ -5410,6 +5620,15 @@ func (a *InstancesAPIService) ListInstancesExecute(r ApiListInstancesRequest) (*
 	}
 	if r.environment != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "environment", r.environment, "form", "")
+	}
+	if r.instanceLevel != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "instanceLevel", r.instanceLevel, "form", "")
+	}
+	if r.includeSystem != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "includeSystem", r.includeSystem, "form", "")
+	} else {
+		var defaultValue bool = false
+		r.includeSystem = &defaultValue
 	}
 	if r.showDeleted != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "showDeleted", r.showDeleted, "form", "")
@@ -5445,10 +5664,26 @@ func (a *InstancesAPIService) ListInstancesExecute(r ApiListInstancesRequest) (*
 		parameterAddToHeaderOrQuery(localVarQueryParams, "shutdownDaysMin", r.shutdownDaysMin, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	if r.tagsName != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "tags.name", r.tagsName, "form", "")
@@ -5458,6 +5693,12 @@ func (a *InstancesAPIService) ListInstancesExecute(r ApiListInstancesRequest) (*
 	} else {
 		var defaultValue bool = false
 		r.details = &defaultValue
+	}
+	if r.summaryDetails != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "summaryDetails", r.summaryDetails, "form", "")
+	} else {
+		var defaultValue bool = true
+		r.summaryDetails = &defaultValue
 	}
 	if r.includeTenants != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "includeTenants", r.includeTenants, "form", "")

@@ -28,6 +28,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/image"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/images"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instance"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instances"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instancesnapshot"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instancetypelayout"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/loadbalancer"
@@ -133,6 +134,7 @@ func (p *MorpheusProvider) DataSources(
 		host.NewDataSource,
 		hosts.NewDataSource,
 		instance.NewDataSource,
+		instances.NewDataSource,
 		instancetypelayout.NewDataSource,
 		image.NewDataSource,
 		images.NewDataSource,

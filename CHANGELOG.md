@@ -1,3 +1,36 @@
+# v2.4.0 Release Notes
+
+## New resources
+
+### `hpe_morpheus_instances` data source
+
+Instances can now be discovered by criteria rather than one at a time by `id` or exact `name`. The
+data source returns a summary record for every matching instance — identity, status, placement
+(cloud, group, cluster), type, layout, plan, owner, labels, tags and the ids of its servers and
+containers — under the same names and nesting as `hpe_morpheus_instance`, less the per-container
+detail, interfaces, volumes, controllers, environment variables and configuration. Its usual purpose
+is to resolve the set of instances another resource or a `for_each` acts on.
+
+- Every filter the API offers is a server-side argument, so it narrows what is downloaded:
+  `instance_id` and `uuid`; placement (`cloud_id`, `group_id`, `plan_id`, `server_id`,
+  `parent_server_id`, `container_id`); what the instance is (`instance_type`, `instance_category`,
+  `plan_code`, `plan_name`); `status`, `environment`, `agent_installed`, `created_by_id`, `phrase`,
+  `description`, `last_updated` and the `expire_*` and `shutdown_*` ranges. `labels` matches an
+  instance carrying any of the labels given; `all_labels` requires every one. `show_deleted`,
+  `deleted`, `instance_level`, `include_system`, `include_tenants` and `tenant_id` widen or scope
+  the read rather than narrow it.
+- `filter` blocks match a field — `name`, `display_name`, `description`, `status`, `environment`,
+  `host_name`, `uuid`, the instance type, layout, plan, cloud, group, cluster, tenant and creator
+  — against regular expressions, client-side, on what the server returned. A single `name` filter
+  whose expression starts with a literal also narrows the server-side read.
+- `instances` is a set: the server pages by a non-unique key, so no order is promised. Use `one()`
+  when exactly one match is expected.
+
+This also answers a limit of the singular data source: the API's name filter matches an instance's
+display name where it has one, so `hpe_morpheus_instance` cannot find by `name` an instance whose
+display name differs from its name. `hpe_morpheus_instances` with a `filter` on `display_name` or
+`name` can.
+
 # v2.3.0 Release Notes
 
 ## Support

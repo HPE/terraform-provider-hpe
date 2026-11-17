@@ -1,0 +1,271 @@
+instances:
+  moves:
+    # Query parameters. `id` is the API's name for the instance ID filter;
+    # renamed so it cannot be mistaken for an identifier of the data source.
+    - id: instance_id                                   # (components/parameters/id-instance.yaml)
+    - zone_id: cloud_id                                 # (components/parameters/zoneId.yaml) rename zone→cloud
+    - site_id: group_id                                 # (components/parameters/siteId.yaml) rename site→group
+    - plan: plan_name                                   # (components/parameters/plan.yaml) the API's `plan` matches the plan name
+    - created_by: created_by_id                         # (components/parameters/createdBy.yaml) the API's `createdBy` is a user ID
+    # Element fields, kept in step with hpe_morpheus_instance so the two agree
+    # on shape wherever they share a field.
+    - instances.account_id: instances.tenant_id         # (components/schemas/instance.yaml) rename account→tenant
+    - instances.cluster.type: instances.cluster.cluster_type   # (components/schemas/instance.yaml) nested object named `type`
+
+  removes:
+    # Server-side name matching is a SQL `like`, which would sit awkwardly
+    # beside a filter block taking regular expressions. Use `phrase` for a
+    # substring, or a filter block on `name` / `display_name` for a pattern.
+    - name                                              # (components/parameters/name.yaml)
+    - display_name                                      # (components/parameters/displayName.yaml)
+    - external_name                                     # (components/parameters/externalName.yaml)
+    # Paging is handled by the provider, which fetches every page.
+    - max                                               # (components/parameters/max.yaml)
+    - offset                                            # (components/parameters/offset.yaml)
+    - meta                                              # (components/schemas/meta.yaml) response envelope
+    # The element omits the per-container detail, so the provider always asks
+    # for the lightest response; neither switch is a user choice here.
+    - details                                           # (components/parameters/detailsFalse.yaml)
+    - summary_details                                   # (components/parameters/summaryDetails.yaml)
+    # `tags.<name>=<value>` cannot be expressed as a schema attribute.
+    - tagsname                                          # (components/parameters/tags.yaml)
+    # Element fields the singular data source also drops, kept in step so the
+    # two agree on shape.
+    - instances.last_updated                            # (components/schemas/instance.yaml)
+    - instances.expire_date                             # (components/schemas/instance.yaml)
+    - instances.expire_warning_date                     # (components/schemas/instance.yaml)
+    - instances.removal_date                            # (components/schemas/instance.yaml)
+    - instances.shutdown_date                           # (components/schemas/instance.yaml)
+    - instances.shutdown_warning_date                   # (components/schemas/instance.yaml)
+    - instances.status_date                             # (components/schemas/instance.yaml)
+    - instances.custom_options                          # (components/schemas/instance.yaml)
+    - instances.instance_threshold                      # (components/schemas/instance.yaml)
+    - instances.apps                                    # (components/schemas/instance.yaml)
+    - instances.last_deploy                             # (components/schemas/instance.yaml)
+    - instances.stats                                   # (components/schemas/instance.yaml)
+    - instances.current_load_balancer_containers_in     # (components/schemas/instance.yaml)
+    - instances.current_load_balancer_containers_out    # (components/schemas/instance.yaml)
+    - instances.current_load_balancer_instances         # (components/schemas/instance.yaml)
+    # The heavy per-instance collections. The list is read without details,
+    # so they are either absent from the response or far larger than a
+    # discovery data source needs; hpe_morpheus_instance reports them by id.
+    - instances.container_details                       # (components/schemas/instance.yaml)
+    - instances.interfaces                              # (components/schemas/instance.yaml)
+    - instances.volumes                                 # (components/schemas/instance.yaml)
+    - instances.controllers                             # (components/schemas/instance.yaml)
+    - instances.evars                                   # (components/schemas/instance.yaml)
+    - instances.config                                  # (components/schemas/instance.yaml)
+    # Only rendered by the API when details are requested, which this data
+    # source never does; they would always be null.
+    - instances.instance_price                          # (components/schemas/instance.yaml)
+    - instances.is_scalable                             # (components/schemas/instance.yaml)
+    - instances.power_schedule                          # (components/schemas/instance.yaml)
+
+  overrides:
+    instance_id:
+      description: >-
+        Filter by instance ID. Returns the instances with these IDs, and is the
+        cheapest way to fetch a known set.
+    uuid:
+      description: >-
+        Filter by instance UUID. An instance matches if its UUID is any of the
+        values given. Matching is exact.
+    phrase:
+      description: >-
+        Filter by a substring of the instance name, matched case-insensitively
+        by the server.
+
+
+        There is deliberately no `name` argument: the API's name match is a
+        SQL `like`, which would be a second pattern syntax beside the regular
+        expressions `filter` takes. Use `phrase` for a substring, or `filter`
+        on `name` or `display_name` for a regular expression.
+    description:
+      description: >-
+        Filter by description. An instance matches if its description matches
+        any of the values.
+
+
+        Matching is a case-insensitive SQL `like` performed by the server, so
+        `%` is the wildcard — `%production%`, not `.*production.*`. For
+        pattern matching use `filter`, which takes regular expressions.
+    cloud_id:
+      description: Filter by cloud ID. Only instances in this cloud are returned.
+    group_id:
+      description: Filter by group ID. Only instances in this group are returned.
+    plan_id:
+      description: Filter by service plan ID.
+    plan_code:
+      description: >-
+        Filter by service plan code. An instance matches if its plan's code
+        matches any of the values. Matching is a case-insensitive SQL `like`
+        performed by the server, so `%` is the wildcard.
+    plan_name:
+      description: >-
+        Filter by service plan name. An instance matches if its plan's name
+        matches any of the values. Matching is a case-insensitive SQL `like`
+        performed by the server, so `%` is the wildcard.
+    server_id:
+      description: >-
+        Filter by compute server ID. Only instances with a container on this
+        server are returned.
+    parent_server_id:
+      description: >-
+        Filter by hypervisor host ID. Only instances with a container on a
+        server running on this host are returned.
+    container_id:
+      description: >-
+        Filter by container ID. Returns the instances that own any of the
+        given containers.
+    instance_type:
+      description: Filter by instance type code, for example `mvm` or `ubuntu`. Matching is exact.
+    instance_category:
+      description: >-
+        Filter by the category of the instance type, for example `os` or `web`.
+        An instance matches if its type's category is any of the values given.
+    status:
+      description: >-
+        Filter by instance status, for example `running`, `stopped`,
+        `provisioning` or `failed`. Matching is exact; an unknown status matches
+        nothing.
+
+
+        Instances pending removal are excluded by default, so
+        `status = "pendingRemoval"` on its own also matches nothing: pair it
+        with `show_deleted = true`, or use `deleted = true`, which selects
+        exactly those instances.
+    environment:
+      description: Filter by environment, for example `dev` or `production`. Matching is exact.
+    instance_level:
+      description: >-
+        Filter by instance level, for example `user` (the level of provisioned
+        instances) or `system`. Matching is exact.
+
+
+        System instances are excluded unless `include_system` is also `true`,
+        so `instance_level = "system"` on its own returns nothing.
+    include_system:
+      description: >-
+        Include system-level instances, which are excluded by default. Only
+        honoured for the master tenant.
+    created_by_id:
+      description: Filter by the ID of the user who created the instance.
+    agent_installed:
+      description: >-
+        Filter on whether the Morpheus agent is installed on the instance's
+        servers. `true` returns only instances with the agent, `false` only
+        those without it.
+    show_deleted:
+      description: >-
+        Include instances that are pending removal alongside the rest; they
+        are excluded by default. Ignored when `deleted` is `true`, which
+        returns only those instances.
+    deleted:
+      description: >-
+        Return only instances that are pending removal — an instance whose
+        deletion is queued or awaiting approval, not one already deleted.
+        Takes precedence over `show_deleted`.
+    last_updated:
+      description: >-
+        Return only instances updated at or after this time, given in RFC 3339
+        format, for example `2026-01-31T00:00:00Z`.
+    expire_date:
+      description: Filter by expiry date, keeping instances whose expiry date is on or before this date (`YYYY-MM-DD`).
+    expire_date_min:
+      description: Filter by expiry date, keeping instances whose expiry date is on or after this date (`YYYY-MM-DD`).
+    expire_days:
+      description: Filter by expiry period, keeping instances whose `expire_days` is at most this value.
+    expire_days_min:
+      description: Filter by expiry period, keeping instances whose `expire_days` is at least this value.
+    shutdown_date:
+      description: Filter by shutdown date, keeping instances whose shutdown date is on or before this date (`YYYY-MM-DD`).
+    shutdown_date_min:
+      description: Filter by shutdown date, keeping instances whose shutdown date is on or after this date (`YYYY-MM-DD`).
+    shutdown_days:
+      description: Filter by shutdown period, keeping instances whose `shutdown_days` is at most this value.
+    shutdown_days_min:
+      description: Filter by shutdown period, keeping instances whose `shutdown_days` is at least this value.
+    labels:
+      description: >-
+        Filter by label. An instance matches if it carries any of the labels
+        given. Matching is case-insensitive; `%` acts as a wildcard.
+    all_labels:
+      description: >-
+        Filter by label, requiring every label given to be present rather than
+        any. Given together with `labels`, both must hold.
+    include_tenants:
+      description: >-
+        Include the instances of sub-tenants alongside the current tenant's
+        own. Requires the `admin-accounts` permission; the API refuses the
+        request otherwise.
+    tenant_id:
+      description: >-
+        Filter by tenant ID: the current tenant or one of its sub-tenants.
+        Any other ID is reported as not found. Implies `include_tenants`.
+    sort:
+      description: >-
+        Property the server sorts by while paging. Defaults to `name`.
+
+
+        It decides which records fall on which page and the order the server
+        serves them in, so it is not inert even where the result is unordered.
+    direction:
+      description: Sort direction used while paging, `asc` (the default) or `desc`.
+    instances:
+      description: >-
+        The instances matching the supplied filters.
+
+
+        Each carries the instance's identity, status, placement (cloud, group,
+        cluster), instance type, layout, plan, owner, labels and tags, and the
+        ids of its servers and containers — not the per-container detail,
+        interfaces, volumes, controllers, environment variables or
+        configuration.
+
+  blocks:
+    filter:
+      set_nested:
+        description: >-
+          Filter on a field of each instance. Repeat to apply multiple
+          filters (all ANDed together). Filter values are case-sensitive
+          regular expressions (https://regex101.com/).
+
+
+          These are applied after every matching instance has been fetched,
+          so they can express patterns the API cannot. Prefer the other
+          arguments where they suffice: those are applied by the server and
+          fetch less.
+        nested_object:
+          attributes:
+            - name: name
+              string:
+                computed_optional_required: required
+                description: >-
+                  The field to filter on. Valid names are: name, display_name,
+                  description, status, environment, host_name, uuid,
+                  instance_type_code, instance_type_name, layout_name,
+                  plan_code, plan_name, cloud_id, cloud_name, group_id,
+                  group_name, cluster_name, tenant_id, created_by_username.
+                validators:
+                  - custom:
+                      imports:
+                        - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+                      schema_definition: stringvalidator.OneOf("name", "display_name", "description", "status", "environment", "host_name", "uuid", "instance_type_code", "instance_type_name", "layout_name", "plan_code", "plan_name", "cloud_id", "cloud_name", "group_id", "group_name", "cluster_name", "tenant_id", "created_by_username")
+            - name: values
+              set:
+                element_type:
+                  string: {}
+                computed_optional_required: required
+                description: >-
+                  The filter values. An instance matches the filter if the
+                  chosen field matches ANY value (regular expression).
+
+
+                  Expressions are unanchored, so `web` matches anywhere in the
+                  value. Anchor explicitly with `^web` or `^web$` when that is
+                  what is meant.
+                validators:
+                  - custom:
+                      imports:
+                        - path: github.com/hashicorp/terraform-plugin-framework-validators/setvalidator
+                      schema_definition: setvalidator.SizeAtLeast(1)

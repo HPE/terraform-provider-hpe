@@ -1844,6 +1844,10 @@ data_sources:
     read:
       path: /api/instances/{id}
       method: GET
+  instances:
+    read:
+      path: /api/instances
+      method: GET
   workflow:
     read:
       path: /api/task-sets/{id}

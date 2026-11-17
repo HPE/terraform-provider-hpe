@@ -1162,8 +1162,10 @@ func InstanceDataSourceSchema(ctx context.Context) schema.Schema {
 				Computed: true,
 			},
 			"name": schema.StringAttribute{
-				Optional: true,
-				Computed: true,
+				Optional:            true,
+				Computed:            true,
+				Description:         "The name of the instance to look up.\n\nThe API's name filter compares the display name where an instance has one and falls back to the name only where it has none, and the result is then checked for an exact match on `name`. An instance whose display name differs from its name therefore cannot be found this way: look it up by `id`, or use `hpe_morpheus_instances` with a `filter` on `display_name` or `name`.",
+				MarkdownDescription: "The name of the instance to look up.\n\nThe API's name filter compares the display name where an instance has one and falls back to the name only where it has none, and the result is then checked for an exact match on `name`. An instance whose display name differs from its name therefore cannot be found this way: look it up by `id`, or use `hpe_morpheus_instances` with a `filter` on `display_name` or `name`.",
 				Validators: []validator.String{
 					stringvalidator.ConflictsWith(path.Expressions{path.MatchRoot("id")}...),
 					stringvalidator.LengthAtLeast(1),

@@ -1,6 +1,27 @@
 images:
+  templates:
+    # The API's labels and allLabels are repeatable, and the generated
+    # attributes would be sets; this data source shipped them as single
+    # strings (v2.1.0), so the string attributes are kept over the generated
+    # sets and the provider sends the one value. Taking several labels is a
+    # breaking change for a later release.
+    labels:
+      string:
+        computed_optional_required: computed_optional
+        description: >-
+          Filter by a label. Only images carrying it are returned; matching
+          is case-insensitive.
+    all_labels:
+      string:
+        computed_optional_required: computed_optional
+        description: >-
+          Filter by a label that must be present. With one label this is the
+          same as `labels`; the API distinguishes the two only when given
+          several labels, which this attribute's type does not allow.
   moves:
     - virtual_images: images
+    - template-labels: labels                      # (components/parameters/labels.yaml) keep the string attribute
+    - template-all_labels: all_labels              # (components/parameters/allLabels.yaml) keep the string attribute
     - images.accounts: images.tenants
     - images.config.azure_reference_virtual_image_configuration: images.config_azure
     - images.os_type.id: images.os_type_id
@@ -138,12 +159,6 @@ images:
 
         Takes precedence over `filter_type`, and is itself overridden by
         `system_image`.
-    labels:
-      description: Filter by label. Images carrying any of the given labels match.
-    all_labels:
-      description: >-
-        Filter by label, requiring every given label to be present rather than
-        any.
     sort:
       description: >-
         Property the server sorts by while paging. Defaults to `name`.
