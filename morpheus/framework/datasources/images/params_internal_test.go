@@ -16,6 +16,7 @@ import (
 func emptyModel() ImagesModel {
 	return ImagesModel{
 		AllLabels:          types.StringNull(),
+		AllLabelsSet:       types.SetNull(types.StringType),
 		Description:        types.SetNull(types.StringType),
 		Direction:          types.StringNull(),
 		FilterType:         types.StringNull(),
@@ -23,6 +24,7 @@ func emptyModel() ImagesModel {
 		ImageType:          types.SetNull(types.StringType),
 		IncludeSystemImage: types.BoolNull(),
 		Labels:             types.StringNull(),
+		LabelsSet:          types.SetNull(types.StringType),
 		Phrase:             types.StringNull(),
 		Sort:               types.StringNull(),
 		SystemImage:        types.BoolNull(),
@@ -136,6 +138,10 @@ func TestBuildServerSideParamsOmitsUnsetArguments(t *testing.T) {
 	if len(p.imageIDs) != 0 {
 		t.Errorf("image_id = %v, want empty", p.imageIDs)
 	}
+
+	if len(p.labels) != 0 || len(p.allLabels) != 0 {
+		t.Errorf("labels = %v, all_labels = %v, want empty", p.labels, p.allLabels)
+	}
 }
 
 // system_image = false must be forwarded, not mistaken for unset. It selects
@@ -203,8 +209,8 @@ func TestBuildServerSideParamsAllArguments(t *testing.T) {
 	config.Phrase = types.StringValue("ubuntu")
 	config.SystemImage = types.BoolValue(true)
 	config.IncludeSystemImage = types.BoolValue(true)
-	config.Labels = types.StringValue("gold")
-	config.AllLabels = types.StringValue("gold,tested")
+	config.LabelsSet = strSet(t, "gold", "silver")
+	config.AllLabelsSet = strSet(t, "gold", "tested")
 	config.Sort = types.StringValue("name")
 	config.Direction = types.StringValue("desc")
 
@@ -217,8 +223,6 @@ func TestBuildServerSideParamsAllArguments(t *testing.T) {
 	checks := map[string]struct{ got, want string }{
 		"filter_type": {p.filterType, "Synced"},
 		"phrase":      {derefStr(p.phrase), "ubuntu"},
-		"labels":      {derefStr(p.labels), "gold"},
-		"all_labels":  {derefStr(p.allLabels), "gold,tested"},
 		"sort":        {derefStr(p.sort), "name"},
 		"direction":   {derefStr(p.direction), "desc"},
 	}
@@ -235,6 +239,36 @@ func TestBuildServerSideParamsAllArguments(t *testing.T) {
 
 	if p.includeSystemImage == nil || !*p.includeSystemImage {
 		t.Error("include_system_image was not forwarded")
+	}
+
+	if len(p.labels) != 2 || len(p.allLabels) != 2 {
+		t.Errorf("labels_set/all_labels_set not forwarded in full: %v / %v", p.labels, p.allLabels)
+	}
+}
+
+// The deprecated labels and all_labels strings stand for a list of one label,
+// which is how the API takes them.
+func TestBuildServerSideParamsDeprecatedLabelStrings(t *testing.T) {
+	t.Parallel()
+
+	var diags diag.Diagnostics
+
+	config := emptyModel()
+	config.Labels = types.StringValue("gold")
+	config.AllLabels = types.StringValue("tested")
+
+	p := buildServerSideParams(context.Background(), &config, &diags)
+
+	if diags.HasError() {
+		t.Fatalf("unexpected diagnostics: %v", diags)
+	}
+
+	if len(p.labels) != 1 || p.labels[0] != "gold" {
+		t.Errorf("labels = %v, want [gold]", p.labels)
+	}
+
+	if len(p.allLabels) != 1 || p.allLabels[0] != "tested" {
+		t.Errorf("all_labels = %v, want [tested]", p.allLabels)
 	}
 }
 

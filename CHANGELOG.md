@@ -1,5 +1,17 @@
 # v2.4.0 Release Notes
 
+## Deprecations
+
+- `hpe_morpheus_images` data source: `labels` and `all_labels` are deprecated in favour of
+  `labels_set` and `all_labels_set`, and will be removed in a future release. The API takes
+  several labels on both filters — any of them for `labels`, every one for `allLabels` — but the
+  data source declared each as a single string, so it could only ever send one, and `all_labels`
+  could not mean anything `labels` did not. The new arguments are sets of strings: `labels_set`
+  matches an image carrying any of the labels given, `all_labels_set` one carrying every one. The
+  strings keep working as a list of one label, a configuration that sets either now gets a
+  deprecation warning, and each conflicts with its set. Changing `labels = "gold"` to
+  `labels_set = ["gold"]` plans no change.
+
 ## New resources
 
 ### `hpe_morpheus_instances` data source
@@ -30,6 +42,18 @@ This also answers a limit of the singular data source: the API's name filter mat
 display name where it has one, so `hpe_morpheus_instance` cannot find by `name` an instance whose
 display name differs from its name. `hpe_morpheus_instances` with a `filter` on `display_name` or
 `name` can.
+
+## Improvements
+
+### `hpe_morpheus_image`: synced and system images are found by name
+
+A lookup by `name` sent no image filter, so the API applied its own default and considered only
+user-uploaded images: a synced or system image — the cloud-provided images most instances are
+provisioned from — could not be found by name, only by `id`. The lookup now considers all images.
+A new `filter_type` argument narrows it: `User` restores the previous behaviour, `Synced` considers
+only images synced from a cloud and `System` only system images; it is ignored with `id`. Where
+several images share a name and type, the "multiple images were returned" error now lists their
+ids, so the lookup can be narrowed with `filter_type` or made by `id`.
 
 # v2.3.0 Release Notes
 

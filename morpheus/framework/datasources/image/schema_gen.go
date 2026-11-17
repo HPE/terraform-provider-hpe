@@ -76,6 +76,14 @@ func ImageDataSourceSchema(ctx context.Context) schema.Schema {
 			"external_id": schema.StringAttribute{
 				Computed: true,
 			},
+			"filter_type": schema.StringAttribute{
+				Optional:            true,
+				Description:         "Which images a lookup by `name` considers. Defaults to `All`, which differs from the API's own default of `User`: the API returns only user-uploaded images unless told otherwise, hiding synced and system images — including the cloud-provided images most instances are provisioned from.\n\n`User` restores the API's default, `Synced` considers only images synced from a cloud, `System` only system images. Where images of several sources share a name and type, narrow with this rather than `image_type`. Ignored when looking up by `id`.",
+				MarkdownDescription: "Which images a lookup by `name` considers. Defaults to `All`, which differs from the API's own default of `User`: the API returns only user-uploaded images unless told otherwise, hiding synced and system images — including the cloud-provided images most instances are provisioned from.\n\n`User` restores the API's default, `Synced` considers only images synced from a cloud, `System` only system images. Where images of several sources share a name and type, narrow with this rather than `image_type`. Ignored when looking up by `id`.",
+				Validators: []validator.String{
+					stringvalidator.OneOf("All", "User", "Synced", "System"),
+				},
+			},
 			"fips_enabled": schema.BoolAttribute{
 				Computed:            true,
 				Description:         "FIPS enabled?",
@@ -90,7 +98,7 @@ func ImageDataSourceSchema(ctx context.Context) schema.Schema {
 				Optional: true,
 				Computed: true,
 				Validators: []validator.Int64{
-					int64validator.ConflictsWith(path.Expressions{path.MatchRoot("name"), path.MatchRoot("image_type")}...),
+					int64validator.ConflictsWith(path.Expressions{path.MatchRoot("name"), path.MatchRoot("image_type"), path.MatchRoot("filter_type")}...),
 				},
 			},
 			"image_type": schema.StringAttribute{
@@ -264,6 +272,7 @@ type ImageModel struct {
 	ConsoleKeymap      types.String     `tfsdk:"console_keymap"`
 	Description        types.String     `tfsdk:"description"`
 	ExternalId         types.String     `tfsdk:"external_id"`
+	FilterType         types.String     `tfsdk:"filter_type"`
 	FipsEnabled        types.Bool       `tfsdk:"fips_enabled"`
 	ForceCustomization types.Bool       `tfsdk:"force_customization"`
 	Id                 types.Int64      `tfsdk:"id"`

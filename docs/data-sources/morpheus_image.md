@@ -41,6 +41,9 @@ data "hpe_morpheus_image" "test" {
 
 ### Optional
 
+- `filter_type` (String) Which images a lookup by `name` considers. Defaults to `All`, which differs from the API's own default of `User`: the API returns only user-uploaded images unless told otherwise, hiding synced and system images — including the cloud-provided images most instances are provisioned from.
+
+`User` restores the API's default, `Synced` considers only images synced from a cloud, `System` only system images. Where images of several sources share a name and type, narrow with this rather than `image_type`. Ignored when looking up by `id`.
 - `image_type` (String) Code of image type. eg. vmware, ami, etc.
 - `name` (String) A name for the virtual image
 
