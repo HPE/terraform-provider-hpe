@@ -77,7 +77,13 @@ linters:
     paths:
       # Vendored Morpheus SDK (generated oapigen + hand-written legacy). It was
       # an external module before being merged in-tree and is not subject to the
-      # provider's lint rules; exclude it from analysis (also keeps lint fast).
+      # provider's lint rules. This entry only filters *reported* issues
+      # (exclusions are a post-processor); what keeps the SDK out of the
+      # analysis itself is the target set the Makefile `lint` target computes,
+      # which omits the internal/sdk packages. As a dependency the SDK is still
+      # compiled for export data and read by the few fact-carrying analyzers
+      # (govet printf/ctrlflow/inline, staticcheck deprecated/purity/nilness):
+      # a few seconds on a cold cache, nothing when warm.
       - internal/sdk
       - third_party$
       - builtin$
@@ -87,6 +93,10 @@ issues:
 formatters:
   enable:
     - gofumpt
+    # goimports is by far the most expensive formatter: x/tools' imports.Process
+    # builds a fresh environment for every file (one `go env` subprocess each),
+    # so it dominates a cold lint. It is kept for the local-prefixes grouping
+    # below, which gofumpt does not enforce.
     - goimports
   settings:
     goimports:
