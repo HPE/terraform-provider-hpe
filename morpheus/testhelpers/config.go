@@ -12,6 +12,27 @@ import (
 // kubernetes_cluster capability (cluster namespaces, HKS provisioning).
 const EnvKubernetesClusterID = "TF_VAR_testacc_morpheus_k8s_cluster_id"
 
+// EnvExternalK8sAPIURL is the environment variable that supplies the API
+// server URL of an existing Kubernetes cluster that the external-cluster
+// registration test can register with the appliance (for example
+// https://10.0.0.5:6443). The appliance must be able to reach it.
+const EnvExternalK8sAPIURL = "TF_VAR_testacc_morpheus_k8s_api_url"
+
+// EnvExternalK8sAPIToken is the environment variable that supplies a service
+// account bearer token for the cluster named by EnvExternalK8sAPIURL. The
+// value is only ever passed to Terraform as a write-only attribute.
+//
+//nolint:gosec // an environment variable name, not a credential
+const EnvExternalK8sAPIToken = "TF_VAR_testacc_morpheus_k8s_api_token"
+
+// EnvExternalK8sCloudID is the environment variable that supplies the cloud
+// the external Kubernetes registration is created in. Defaults to 1.
+const EnvExternalK8sCloudID = "TF_VAR_testacc_morpheus_k8s_cloud_id"
+
+// EnvExternalK8sGroupID is the environment variable that supplies the group
+// the external Kubernetes registration is created in. Defaults to 1.
+const EnvExternalK8sGroupID = "TF_VAR_testacc_morpheus_k8s_group_id"
+
 // EnvAffinityCloudID is the environment variable that supplies the ID of a
 // cloud that supports affinity groups, for tests gated on the affinity_group
 // capability. Morpheus only seeds hasAffinityGroups for the vmware,
@@ -81,6 +102,47 @@ func ImageStorageBucket(fallback string) string {
 // expected to point this at a real cluster on the target appliance.
 func KubernetesClusterID(fallback string) string {
 	if v := os.Getenv(EnvKubernetesClusterID); v != "" {
+		return v
+	}
+
+	return fallback
+}
+
+// ExternalK8sAPIURL returns the API URL of the Kubernetes cluster to register
+// as an external cluster, skipping the test when EnvExternalK8sAPIURL is
+// unset. There is no fallback: no reachable cluster can be guessed.
+func ExternalK8sAPIURL(t *testing.T) string {
+	t.Helper()
+
+	return envOrSkip(t, EnvExternalK8sAPIURL,
+		"a Kubernetes API server reachable from the appliance")
+}
+
+// ExternalK8sAPIToken returns the bearer token for ExternalK8sAPIURL, skipping
+// the test when EnvExternalK8sAPIToken is unset.
+func ExternalK8sAPIToken(t *testing.T) string {
+	t.Helper()
+
+	return envOrSkip(t, EnvExternalK8sAPIToken,
+		"a service account token for the external Kubernetes cluster")
+}
+
+// ExternalK8sCloudID returns the cloud ID for the external Kubernetes
+// registration test, taking EnvExternalK8sCloudID when set and otherwise the
+// supplied value.
+func ExternalK8sCloudID(fallback string) string {
+	if v := os.Getenv(EnvExternalK8sCloudID); v != "" {
+		return v
+	}
+
+	return fallback
+}
+
+// ExternalK8sGroupID returns the group ID for the external Kubernetes
+// registration test, taking EnvExternalK8sGroupID when set and otherwise the
+// supplied value.
+func ExternalK8sGroupID(fallback string) string {
+	if v := os.Getenv(EnvExternalK8sGroupID); v != "" {
 		return v
 	}
 

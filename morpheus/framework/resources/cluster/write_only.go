@@ -42,16 +42,25 @@ const clusterHostAttr = "server.ssh_password_wo" //nolint:gosec // an attribute 
 // the cluster -- so a detected change is reported, not acted on. OnDrift is set
 // to WarnPolicy explicitly for clarity; the Immutable rule enforces it anyway.
 //
-// The cluster resource is not importable, so the import-ID digests do not
-// apply here (the import digest does not seed the appliance baseline).
+// The config_external_kubernetes credentials (api_token_wo, service_access_wo)
+// are tracked the same way: Morpheus has no update for them, so a change
+// replaces the registration, and the cluster GET echoes them back in its
+// config map, so their sha256 is the appliance-side drift baseline (see
+// external_kubernetes.go). Import accepts configured credential digests, or
+// records an import sentinel that adopts the first configured values. Neither
+// seeds the appliance-side observed baseline; that needs a successful apply.
 var wo = wodigest.Tracker{
 	Resource: "cluster",
 	Attributes: map[string]string{ //nolint:gosec // attribute names, not credentials
-		"server.ssh_password_wo": "server.ssh_password_wo_version",
+		"server.ssh_password_wo":     "server.ssh_password_wo_version",
+		externalKubernetesTokenAttr:  "",
+		externalKubernetesAccessAttr: "",
 	},
-	Immutable: []string{"server.ssh_password_wo"},
+	Immutable: []string{"server.ssh_password_wo", externalKubernetesTokenAttr, externalKubernetesAccessAttr},
 	APIHash: map[string]wodigest.HashExtractor{ //nolint:gosec // attribute names, not credentials
-		"server.ssh_password_wo": clusterHostHashExtractor,
+		"server.ssh_password_wo":     clusterHostHashExtractor,
+		externalKubernetesTokenAttr:  externalKubernetesTokenExtractor,
+		externalKubernetesAccessAttr: externalKubernetesAccessExtractor,
 	},
 	OnDrift: wodigest.WarnPolicy,
 }

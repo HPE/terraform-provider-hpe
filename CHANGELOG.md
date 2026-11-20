@@ -45,6 +45,25 @@ display name differs from its name. `hpe_morpheus_instances` with a `filter` on 
 
 ## Improvements
 
+### `hpe_morpheus_cluster`: register an existing Kubernetes cluster (MORPH-20060)
+
+The new `config_external_kubernetes` block registers an already-running Kubernetes cluster with the
+appliance (cluster type `external-kubernetes-cluster`, a layout of provision type `external`). It takes
+the API endpoint (`api_url`) and the credentials Morpheus uses to reach it — a bearer token
+(`api_token_wo`) and/or a kubeconfig (`service_access_wo`) — as **write-only** attributes, so they
+need Terraform 1.11 / OpenTofu 1.11 or later and never enter state or plan output when using this
+block. External registrations can also be imported by numeric cluster ID, restoring the API URL and
+service plan without copying credentials into state. Credentials explicitly supplied through generic
+resource `config` still enter state as configured; use the typed write-only block instead. The
+separate MORPH-19991 fix in v2.3.0 withholds API credential keys in the data source and warns about
+credentials retained in previously imported state. Historical state versions are not sanitized.
+
+Because Morpheus cannot change a registered cluster's endpoint or credentials, a change to the block
+plans a **replacement** of the registration; a credential changed on the appliance outside Terraform
+is reported as a warning on the next plan (the provider compares a digest, never the value).
+Destroying the resource only **unregisters** the cluster from the appliance: the Kubernetes cluster
+itself, and the workloads on it, are left running.
+
 ### `hpe_morpheus_image`: synced and system images are found by name
 
 A lookup by `name` sent no image filter, so the API applied its own default and considered only

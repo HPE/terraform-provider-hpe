@@ -241,7 +241,7 @@ func (r *Resource) Update(
 			// actual attached profile -- rather than leaving stale pre-update
 			// values that would reappear as spurious diffs. The host-profile
 			// reconcile failure is still surfaced through the diagnostics.
-			if rb, found, rdiag := getClusterAsState(
+			if rb, _, found, rdiag := getClusterAsState(
 				ctx, id, client, plan,
 			); found && !rdiag.HasError() {
 				resp.Diagnostics.Append(resp.State.Set(ctx, &rb)...)
@@ -255,7 +255,7 @@ func (r *Resource) Update(
 		}
 	}
 
-	updatedState, found, diag := getClusterAsState(ctx, id, client, plan)
+	updatedState, read, found, diag := getClusterAsState(ctx, id, client, plan)
 	if resp.Diagnostics.Append(diag...); resp.Diagnostics.HasError() {
 		return
 	}
@@ -278,7 +278,7 @@ func (r *Resource) Update(
 	// state move together, and re-baseline the appliance-hash drift detection
 	// off a fresh read of the cluster's hosts (see write_only.go).
 	resp.Diagnostics.Append(wo.StoreObserved(ctx, resp.Private, req.Config,
-		clusterHostHashes(ctx, client, id))...)
+		driftDigest(ctx, client, id, updatedState, read))...)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &updatedState)...)
 }

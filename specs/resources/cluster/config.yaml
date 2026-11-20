@@ -20,7 +20,53 @@ cluster:
             imports:
             - path: github.com/hashicorp/terraform-plugin-framework-validators/dynamicvalidator
             - path: github.com/hashicorp/terraform-plugin-framework/path
-            schema_definition: dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm")}...)
+            schema_definition: dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm"), path.MatchRoot("config_external_kubernetes")}...)
+    config_external_kubernetes:
+      single_nested:
+        computed_optional_required: optional
+        description: |-
+          Credentials of an existing Kubernetes cluster to register with Morpheus as an external Kubernetes
+          cluster (type `external-kubernetes-cluster`). Mutually exclusive with `config` and `config_hvm`; use a
+          layout of provision type `external`. Morpheus has no update for these credentials, so a change to any
+          of them replaces the registration (the external cluster itself is never touched). Deleting the
+          resource unregisters the cluster from Morpheus and leaves it running.
+        validators:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator
+            - path: github.com/hashicorp/terraform-plugin-framework/path
+            schema_definition: objectvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config"), path.MatchRoot("config_hvm")}...)
+        attributes:
+        - name: api_url
+          string:
+            computed_optional_required: required
+            description: URL of the Kubernetes API server, for example `https://10.0.0.5:6443` (Morpheus `apiUrl`).
+        - name: api_token_wo
+          string:
+            computed_optional_required: optional
+            sensitive: true
+            write_only: true
+            description: |-
+              Bearer token of a service account Morpheus uses to manage the cluster (Morpheus `apiToken`).
+              Write-only: never stored in state; a change is detected through a digest and replaces the
+              registration. At least one of `api_token_wo` and `service_access_wo` is required.
+            validators:
+            - custom:
+                imports:
+                - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+                - path: github.com/hashicorp/terraform-plugin-framework/path
+                schema_definition: |-
+                  stringvalidator.AtLeastOneOf(path.Expressions{
+                    path.MatchRelative().AtParent().AtName("service_access_wo"),
+                  }...)
+        - name: service_access_wo
+          string:
+            computed_optional_required: optional
+            sensitive: true
+            write_only: true
+            description: |-
+              Kubeconfig granting Morpheus access to the cluster (Morpheus `serviceAccess`). Write-only: never
+              stored in state; a change is detected through a digest and replaces the registration.
     create_user:
       bool:
         computed_optional_required: computed_optional
@@ -175,6 +221,7 @@ cluster:
     - config.template_parameter: config_aks.template_parameters
     # template stuff
     - template-config: config
+    - template-config_external_kubernetes: config_external_kubernetes
     - template-create_user: config_hvm.create_user
     - template-cluster_type_code: cluster_type_code
     - template-service_plan_id: server.service_plan_id
@@ -369,6 +416,12 @@ cluster:
       requires_replace: true
     server.tags:
       computed_optional_required: optional
+      requires_replace: true
+
+    ### External Kubernetes
+    config_external_kubernetes:
+      requires_replace: true
+    config_external_kubernetes.api_url:
       requires_replace: true
 
     ### HVM

@@ -89,6 +89,9 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 	case !plan.ConfigHvm.IsNull() && !plan.ConfigHvm.IsUnknown():
 		v := clusterTypeCodeMVM
 		addClusterReq.Cluster.Type = sdk.AddClusterRequestClusterType{String: &v}
+	case !plan.ConfigExternalKubernetes.IsNull() && !plan.ConfigExternalKubernetes.IsUnknown():
+		v := clusterTypeCodeExternalKubernetes
+		addClusterReq.Cluster.Type = sdk.AddClusterRequestClusterType{String: &v}
 	}
 
 	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
@@ -146,6 +149,18 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		!plan.LayoutId.IsNull() && !plan.LayoutId.IsUnknown() {
 		resp.Diagnostics.Append(requireHvm2Layout(
 			ctx, client, plan.LayoutId.ValueInt64(), plan.ConfigHvm,
+		)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
+	// An external Kubernetes registration only makes sense with a layout of
+	// provision type "external"; refuse anything else before the API call.
+	if !plan.ConfigExternalKubernetes.IsNull() && !plan.ConfigExternalKubernetes.IsUnknown() &&
+		!plan.LayoutId.IsNull() && !plan.LayoutId.IsUnknown() {
+		resp.Diagnostics.Append(requireExternalLayout(
+			ctx, client, plan.LayoutId.ValueInt64(),
 		)...)
 		if resp.Diagnostics.HasError() {
 			return
@@ -284,7 +299,7 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 			// exists on the appliance -- including whatever profile did or did not
 			// attach -- rather than tainting and destroying a healthy cluster. The
 			// attach failure is still surfaced through the diagnostics.
-			if rb, found, rdiag := getClusterAsState(
+			if rb, _, found, rdiag := getClusterAsState(
 				ctx, clusterId, client, plan,
 			); found && !rdiag.HasError() {
 				resp.Diagnostics.Append(resp.State.Set(ctx, &rb)...)
@@ -298,7 +313,7 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		}
 	}
 
-	state, found, diag := getClusterAsState(ctx, clusterId, client, plan)
+	state, read, found, diag := getClusterAsState(ctx, clusterId, client, plan)
 	if resp.Diagnostics.Append(diag...); resp.Diagnostics.HasError() {
 		return
 	}
@@ -321,9 +336,11 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 	// Record the appliance-hash drift baseline only now that the read-back
 	// succeeded, so private state and state move together. clusterHostHashes
 	// reads each host so the per-host sshPasswordHash map for the password we
-	// just set becomes the baseline compared on every later read.
+	// just set becomes the baseline compared on every later read. An external
+	// Kubernetes registration has no hosts; its baseline is the digest of the
+	// credentials the GET echoed back.
 	resp.Diagnostics.Append(wo.Observe(ctx, resp.Private,
-		clusterHostHashes(ctx, client, clusterId))...)
+		driftDigest(ctx, client, clusterId, state, read))...)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
@@ -575,6 +592,11 @@ func buildCreateClusterServer(
 
 		cfgAnyOf := sdkfuncs.NewHvmClusterServerConfigAsAnyOf(cfg)
 		server.Config.AddClusterRequestClusterServerConfigAnyOf = &cfgAnyOf
+	// External Kubernetes: the credentials are write-only, so they are read
+	// from the config, not the plan.
+	case !plan.ConfigExternalKubernetes.IsNull() && !plan.ConfigExternalKubernetes.IsUnknown():
+		cfg := externalKubernetesConfig(plan.ConfigExternalKubernetes, config.ConfigExternalKubernetes)
+		server.Config.MapmapOfStringAny = &cfg
 	}
 
 	if req.Cluster == nil {

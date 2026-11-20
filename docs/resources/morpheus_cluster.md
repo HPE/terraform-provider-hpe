@@ -10,8 +10,9 @@ description: |-
 
 The `hpe_morpheus_cluster` resource is used to provision and manage various cluster types in HPE Morpheus.
 
--> Currently HVM clusters are supported.  We have static `config` schemas for the following:<br>
+-> Currently HVM clusters and the registration of existing Kubernetes clusters are supported.  We have static `config` schemas for the following:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;- HVM: `config_hvm`<br>
+&nbsp;&nbsp;&nbsp;&nbsp;- External Kubernetes: `config_external_kubernetes`<br>
 
 ## HVM Cluster
 
@@ -100,6 +101,69 @@ appliance fix is available. The provider does not make it required, because the 
 
 ~> **Terraform 1.14 caveat.** Terraform 1.14 silently ignores unknown attribute names nested inside a single-nested attribute such as `config_hvm`. A misspelled field name (for example `dns_1` instead of `dns1`) passes `terraform validate` and `terraform plan` without any error or warning on affected CLI versions, so the intended value is quietly dropped and the cluster is built without it. Double-check the spelling of `config_hvm` fields against the schema below. (See also the provider README.)
 
+## External Kubernetes cluster
+
+The `config_external_kubernetes` static config block registers a Kubernetes cluster that already exists
+(for example one built outside Morpheus) with the appliance, using a layout of provision type
+`external` such as "External Kubernetes 1.33" and the matching "Default External" service plan:
+
+```terraform
+# The credentials never reach the plan or the state: they are write-only
+# attributes. Read them from a secret store or an ephemeral resource.
+variable "k8s_api_token" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+}
+
+data "hpe_morpheus_cluster_layout" "external" {
+  name = "External Kubernetes 1.33"
+}
+
+data "hpe_morpheus_service_plan" "external" {
+  name                = "Default External"
+  provision_type_code = "external"
+}
+
+resource "hpe_morpheus_cluster" "example_external_kubernetes" {
+  name        = "my-k8s"
+  description = "An existing Kubernetes cluster registered with Morpheus"
+  cloud_id    = 1
+  group_id    = 1
+  layout_id   = data.hpe_morpheus_cluster_layout.external.id
+
+  config_external_kubernetes = {
+    api_url      = "https://10.0.0.5:6443"
+    api_token_wo = var.k8s_api_token
+  }
+
+  server = {
+    service_plan_id = data.hpe_morpheus_service_plan.external.id
+  }
+}
+```
+
+The credentials Morpheus uses to reach the cluster — the bearer token `api_token_wo` and/or the
+kubeconfig `service_access_wo` (at least one is required) — are **write-only**: they need
+Terraform 1.11 / OpenTofu 1.11 or later, are sent only when the cluster is registered, and never
+enter Terraform state or plan output. Credentials echoed by the appliance are only digested for
+drift detection, never copied into state. Import restores the API URL, not the credentials.
+
+!> Credentials supplied through the generic resource `config` map still enter state as configured;
+use the typed write-only block for external registrations. The cluster data source withholds
+credential keys returned by the appliance, and resource imports do not copy credentials into state.
+Previously imported generic state may still contain credentials and emits a warning on refresh;
+re-import using the typed block to remove them from current state. Historical state versions are
+not sanitized.
+
+~> Morpheus cannot change a registered cluster's endpoint or credentials. A change to any
+`config_external_kubernetes` attribute therefore plans a **replacement** of the registration. A
+credential changed outside Terraform (in the UI or by another tool) is reported as a warning on the
+next plan; the provider compares a digest of the appliance's value, never the value itself.
+
+-> Destroying a `config_external_kubernetes` cluster only **unregisters** it from the appliance
+(`removeResources=off`): the Kubernetes cluster and the workloads running on it are left untouched.
+
 ## Generic Cluster Config using the Dynamic Config
 
 The cluster `config` block can be used to pass an arbitrary cluster server configuration to Morpheus. The values in the provider `config` block map to `server.config` in the Morpheus API payload. The values in `config` are interpreted literally - they can be thought of like a JSON blob - so if you wish to provide certain configuration options, they must be in the exact format that the API expects. For example, `create_user` in the static block would become `createUser` if provided using the dynamic `config`.
@@ -186,6 +250,11 @@ resource "hpe_morpheus_cluster" "example_generic_hvm" {
 
 - `cluster_type_code` (String) Code of type of cluster to be created. Automatically set to the appropriate code by the provider when using a static config.
 - `config` (Dynamic) Generic cluster configuration, for cluster types without a typed block; kept in state as configured. On import the appliance's configuration is adopted, less any credential it carries (an External Kubernetes cluster's `apiToken` and `serviceAccess`, `serviceToken`, `kubeToken`, `kubeConfig`, `joinCommand`, and any key whose name ends in `token`, `password`, `passwd`, `secret`, `passphrase`, `privateKey`, `kubeconfig` or `serviceAccess`), so no credential reaches state. A cluster imported before this was so keeps what it imported until it is removed from state and imported again, and the resource warns while a credential key remains. Credentials written here by the configuration itself are stored like any other value; a typed block with write-only attributes is the way to supply them.
+- `config_external_kubernetes` (Attributes) Credentials of an existing Kubernetes cluster to register with Morpheus as an external Kubernetes
+cluster (type `external-kubernetes-cluster`). Mutually exclusive with `config` and `config_hvm`; use a
+layout of provision type `external`. Morpheus has no update for these credentials, so a change to any
+of them replaces the registration (the external cluster itself is never touched). Deleting the
+resource unregisters the cluster from Morpheus and leaves it running. (see [below for nested schema](#nestedatt--config_external_kubernetes))
 - `config_hvm` (Attributes) Configuration for HVM cluster servers (see [below for nested schema](#nestedatt--config_hvm))
 - `description` (String) Description of the cluster to be created
 - `host_profile_id` (Number) ID of the host profile to attach to the cluster's hosts. Applied via the dedicated cluster host-profile attach/detach endpoints, not the cluster create body.
@@ -284,6 +353,22 @@ Read-Only:
 
 
 
+<a id="nestedatt--config_external_kubernetes"></a>
+### Nested Schema for `config_external_kubernetes`
+
+Required:
+
+- `api_url` (String) URL of the Kubernetes API server, for example `https://10.0.0.5:6443` (Morpheus `apiUrl`).
+
+Optional:
+
+- `api_token_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Bearer token of a service account Morpheus uses to manage the cluster (Morpheus `apiToken`).
+Write-only: never stored in state; a change is detected through a digest and replaces the
+registration. At least one of `api_token_wo` and `service_access_wo` is required.
+- `service_access_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Kubeconfig granting Morpheus access to the cluster (Morpheus `serviceAccess`). Write-only: never
+stored in state; a change is detected through a digest and replaces the registration.
+
+
 <a id="nestedatt--config_hvm"></a>
 ### Nested Schema for `config_hvm`
 
@@ -347,4 +432,10 @@ Optional:
 
 ## Import
 
-~> Import is currently not supported for the `hpe_morpheus_cluster` resource.
+External Kubernetes registrations can be imported by their numeric cluster ID. Other cluster types do not support import.
+
+```shell
+terraform import hpe_morpheus_cluster.external 5
+```
+
+Import reads the API URL and the external host's service plan, never the credentials into state. Configure `config_external_kubernetes` and a matching `server.service_plan_id` before planning. Import without credential digests assumes the configured write-only values are already applied until the next update records them. To detect credential changes immediately, append their SHA-256 digests to the import ID, for example `5#config_external_kubernetes.api_token_wo=<sha256>`. Include `config_external_kubernetes.service_access_wo=<sha256>` separated by `&` when both credentials are configured. These digests describe the credentials already registered, not replacement credentials.

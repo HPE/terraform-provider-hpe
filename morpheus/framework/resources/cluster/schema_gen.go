@@ -10,6 +10,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/utils/modifiers"
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
 	"github.com/hashicorp/terraform-plugin-framework-validators/dynamicvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -59,7 +60,52 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "Generic cluster configuration, for cluster types without a typed block; kept in state as configured. On import the appliance's configuration is adopted, less any credential it carries (an External Kubernetes cluster's `apiToken` and `serviceAccess`, `serviceToken`, `kubeToken`, `kubeConfig`, `joinCommand`, and any key whose name ends in `token`, `password`, `passwd`, `secret`, `passphrase`, `privateKey`, `kubeconfig` or `serviceAccess`), so no credential reaches state. A cluster imported before this was so keeps what it imported until it is removed from state and imported again, and the resource warns while a credential key remains. Credentials written here by the configuration itself are stored like any other value; a typed block with write-only attributes is the way to supply them.",
 				MarkdownDescription: "Generic cluster configuration, for cluster types without a typed block; kept in state as configured. On import the appliance's configuration is adopted, less any credential it carries (an External Kubernetes cluster's `apiToken` and `serviceAccess`, `serviceToken`, `kubeToken`, `kubeConfig`, `joinCommand`, and any key whose name ends in `token`, `password`, `passwd`, `secret`, `passphrase`, `privateKey`, `kubeconfig` or `serviceAccess`), so no credential reaches state. A cluster imported before this was so keeps what it imported until it is removed from state and imported again, and the resource warns while a credential key remains. Credentials written here by the configuration itself are stored like any other value; a typed block with write-only attributes is the way to supply them.",
 				Validators: []validator.Dynamic{
-					dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm")}...),
+					dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm"), path.MatchRoot("config_external_kubernetes")}...),
+				},
+			},
+			"config_external_kubernetes": schema.SingleNestedAttribute{
+				Attributes: map[string]schema.Attribute{
+					"api_token_wo": schema.StringAttribute{
+						Optional:            true,
+						Sensitive:           true,
+						WriteOnly:           true,
+						Description:         "Bearer token of a service account Morpheus uses to manage the cluster (Morpheus `apiToken`).\nWrite-only: never stored in state; a change is detected through a digest and replaces the\nregistration. At least one of `api_token_wo` and `service_access_wo` is required.",
+						MarkdownDescription: "Bearer token of a service account Morpheus uses to manage the cluster (Morpheus `apiToken`).\nWrite-only: never stored in state; a change is detected through a digest and replaces the\nregistration. At least one of `api_token_wo` and `service_access_wo` is required.",
+						Validators: []validator.String{
+							stringvalidator.AtLeastOneOf(path.Expressions{
+								path.MatchRelative().AtParent().AtName("service_access_wo"),
+							}...),
+						},
+					},
+					"api_url": schema.StringAttribute{
+						Required:            true,
+						Description:         "URL of the Kubernetes API server, for example `https://10.0.0.5:6443` (Morpheus `apiUrl`).",
+						MarkdownDescription: "URL of the Kubernetes API server, for example `https://10.0.0.5:6443` (Morpheus `apiUrl`).",
+						PlanModifiers: []planmodifier.String{
+							stringplanmodifier.RequiresReplace(),
+						},
+					},
+					"service_access_wo": schema.StringAttribute{
+						Optional:            true,
+						Sensitive:           true,
+						WriteOnly:           true,
+						Description:         "Kubeconfig granting Morpheus access to the cluster (Morpheus `serviceAccess`). Write-only: never\nstored in state; a change is detected through a digest and replaces the registration.",
+						MarkdownDescription: "Kubeconfig granting Morpheus access to the cluster (Morpheus `serviceAccess`). Write-only: never\nstored in state; a change is detected through a digest and replaces the registration.",
+					},
+				},
+				CustomType: ConfigExternalKubernetesType{
+					ObjectType: types.ObjectType{
+						AttrTypes: ConfigExternalKubernetesValue{}.AttributeTypes(ctx),
+					},
+				},
+				Optional:            true,
+				Description:         "Credentials of an existing Kubernetes cluster to register with Morpheus as an external Kubernetes\ncluster (type `external-kubernetes-cluster`). Mutually exclusive with `config` and `config_hvm`; use a\nlayout of provision type `external`. Morpheus has no update for these credentials, so a change to any\nof them replaces the registration (the external cluster itself is never touched). Deleting the\nresource unregisters the cluster from Morpheus and leaves it running.",
+				MarkdownDescription: "Credentials of an existing Kubernetes cluster to register with Morpheus as an external Kubernetes\ncluster (type `external-kubernetes-cluster`). Mutually exclusive with `config` and `config_hvm`; use a\nlayout of provision type `external`. Morpheus has no update for these credentials, so a change to any\nof them replaces the registration (the external cluster itself is never touched). Deleting the\nresource unregisters the cluster from Morpheus and leaves it running.",
+				PlanModifiers: []planmodifier.Object{
+					objectplanmodifier.RequiresReplace(),
+				},
+				Validators: []validator.Object{
+					objectvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config"), path.MatchRoot("config_hvm")}...),
 				},
 			},
 			"config_hvm": schema.SingleNestedAttribute{
@@ -540,24 +586,462 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 }
 
 type ClusterModel struct {
-	CloudId           types.Int64    `tfsdk:"cloud_id"`
-	ClusterTypeCode   types.String   `tfsdk:"cluster_type_code"`
-	Config            types.Dynamic  `tfsdk:"config"`
-	ConfigHvm         ConfigHvmValue `tfsdk:"config_hvm"`
-	CpuPlacementMode  types.String   `tfsdk:"cpu_placement_mode"`
-	Description       types.String   `tfsdk:"description"`
-	GroupId           types.Int64    `tfsdk:"group_id"`
-	HostProfileId     types.Int64    `tfsdk:"host_profile_id"`
-	Id                types.Int64    `tfsdk:"id"`
-	Labels            types.Set      `tfsdk:"labels"`
-	LayoutId          types.Int64    `tfsdk:"layout_id"`
-	Name              types.String   `tfsdk:"name"`
-	Server            ServerValue    `tfsdk:"server"`
-	ServiceUrl        types.String   `tfsdk:"service_url"`
-	Timeouts          timeouts.Value `tfsdk:"timeouts"`
-	Uuid              types.String   `tfsdk:"uuid"`
-	WorkflowId        types.Int64    `tfsdk:"workflow_id"`
-	WriteOnlyRevision types.Int64    `tfsdk:"write_only_revision"`
+	CloudId                  types.Int64                   `tfsdk:"cloud_id"`
+	ClusterTypeCode          types.String                  `tfsdk:"cluster_type_code"`
+	Config                   types.Dynamic                 `tfsdk:"config"`
+	ConfigExternalKubernetes ConfigExternalKubernetesValue `tfsdk:"config_external_kubernetes"`
+	ConfigHvm                ConfigHvmValue                `tfsdk:"config_hvm"`
+	CpuPlacementMode         types.String                  `tfsdk:"cpu_placement_mode"`
+	Description              types.String                  `tfsdk:"description"`
+	GroupId                  types.Int64                   `tfsdk:"group_id"`
+	HostProfileId            types.Int64                   `tfsdk:"host_profile_id"`
+	Id                       types.Int64                   `tfsdk:"id"`
+	Labels                   types.Set                     `tfsdk:"labels"`
+	LayoutId                 types.Int64                   `tfsdk:"layout_id"`
+	Name                     types.String                  `tfsdk:"name"`
+	Server                   ServerValue                   `tfsdk:"server"`
+	ServiceUrl               types.String                  `tfsdk:"service_url"`
+	Timeouts                 timeouts.Value                `tfsdk:"timeouts"`
+	Uuid                     types.String                  `tfsdk:"uuid"`
+	WorkflowId               types.Int64                   `tfsdk:"workflow_id"`
+	WriteOnlyRevision        types.Int64                   `tfsdk:"write_only_revision"`
+}
+
+var _ basetypes.ObjectTypable = ConfigExternalKubernetesType{}
+
+type ConfigExternalKubernetesType struct {
+	basetypes.ObjectType
+}
+
+func (t ConfigExternalKubernetesType) Equal(o attr.Type) bool {
+	other, ok := o.(ConfigExternalKubernetesType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t ConfigExternalKubernetesType) String() string {
+	return "ConfigExternalKubernetesType"
+}
+
+func (t ConfigExternalKubernetesType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewConfigExternalKubernetesValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewConfigExternalKubernetesValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	apiTokenWoAttribute, ok := attributes["api_token_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_token_wo is missing from object`)
+
+		return nil, diags
+	}
+
+	apiTokenWoVal, ok := apiTokenWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_token_wo expected to be basetypes.StringValue, was: %T`, apiTokenWoAttribute))
+	}
+
+	apiUrlAttribute, ok := attributes["api_url"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_url is missing from object`)
+
+		return nil, diags
+	}
+
+	apiUrlVal, ok := apiUrlAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_url expected to be basetypes.StringValue, was: %T`, apiUrlAttribute))
+	}
+
+	serviceAccessWoAttribute, ok := attributes["service_access_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`service_access_wo is missing from object`)
+
+		return nil, diags
+	}
+
+	serviceAccessWoVal, ok := serviceAccessWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`service_access_wo expected to be basetypes.StringValue, was: %T`, serviceAccessWoAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return ConfigExternalKubernetesValue{
+		ApiTokenWo:      apiTokenWoVal,
+		ApiUrl:          apiUrlVal,
+		ServiceAccessWo: serviceAccessWoVal,
+		state:           attr.ValueStateKnown,
+	}, diags
+}
+
+func NewConfigExternalKubernetesValueNull() ConfigExternalKubernetesValue {
+	return ConfigExternalKubernetesValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewConfigExternalKubernetesValueUnknown() ConfigExternalKubernetesValue {
+	return ConfigExternalKubernetesValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewConfigExternalKubernetesValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (ConfigExternalKubernetesValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing ConfigExternalKubernetesValue Attribute Value",
+				"While creating a ConfigExternalKubernetesValue value, a missing attribute value was detected. "+
+					"A ConfigExternalKubernetesValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ConfigExternalKubernetesValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid ConfigExternalKubernetesValue Attribute Type",
+				"While creating a ConfigExternalKubernetesValue value, an invalid attribute value was detected. "+
+					"A ConfigExternalKubernetesValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ConfigExternalKubernetesValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("ConfigExternalKubernetesValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra ConfigExternalKubernetesValue Attribute Value",
+				"While creating a ConfigExternalKubernetesValue value, an extra attribute value was detected. "+
+					"A ConfigExternalKubernetesValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra ConfigExternalKubernetesValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	apiTokenWoAttribute, ok := attributes["api_token_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_token_wo is missing from object`)
+
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	apiTokenWoVal, ok := apiTokenWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_token_wo expected to be basetypes.StringValue, was: %T`, apiTokenWoAttribute))
+	}
+
+	apiUrlAttribute, ok := attributes["api_url"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_url is missing from object`)
+
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	apiUrlVal, ok := apiUrlAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_url expected to be basetypes.StringValue, was: %T`, apiUrlAttribute))
+	}
+
+	serviceAccessWoAttribute, ok := attributes["service_access_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`service_access_wo is missing from object`)
+
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	serviceAccessWoVal, ok := serviceAccessWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`service_access_wo expected to be basetypes.StringValue, was: %T`, serviceAccessWoAttribute))
+	}
+
+	if diags.HasError() {
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	return ConfigExternalKubernetesValue{
+		ApiTokenWo:      apiTokenWoVal,
+		ApiUrl:          apiUrlVal,
+		ServiceAccessWo: serviceAccessWoVal,
+		state:           attr.ValueStateKnown,
+	}, diags
+}
+
+func NewConfigExternalKubernetesValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) ConfigExternalKubernetesValue {
+	object, diags := NewConfigExternalKubernetesValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewConfigExternalKubernetesValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t ConfigExternalKubernetesType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewConfigExternalKubernetesValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewConfigExternalKubernetesValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewConfigExternalKubernetesValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewConfigExternalKubernetesValueMust(ConfigExternalKubernetesValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t ConfigExternalKubernetesType) ValueType(ctx context.Context) attr.Value {
+	return ConfigExternalKubernetesValue{}
+}
+
+var _ basetypes.ObjectValuable = ConfigExternalKubernetesValue{}
+
+type ConfigExternalKubernetesValue struct {
+	ApiTokenWo      basetypes.StringValue `tfsdk:"api_token_wo"`
+	ApiUrl          basetypes.StringValue `tfsdk:"api_url"`
+	ServiceAccessWo basetypes.StringValue `tfsdk:"service_access_wo"`
+	state           attr.ValueState
+}
+
+func (v ConfigExternalKubernetesValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 3)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["api_token_wo"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["api_url"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["service_access_wo"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 3)
+
+		val, err = v.ApiTokenWo.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["api_token_wo"] = val
+
+		val, err = v.ApiUrl.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["api_url"] = val
+
+		val, err = v.ServiceAccessWo.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["service_access_wo"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v ConfigExternalKubernetesValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v ConfigExternalKubernetesValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v ConfigExternalKubernetesValue) String() string {
+	return "ConfigExternalKubernetesValue"
+}
+
+func (v ConfigExternalKubernetesValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributeTypes := map[string]attr.Type{
+		"api_token_wo":      basetypes.StringType{},
+		"api_url":           basetypes.StringType{},
+		"service_access_wo": basetypes.StringType{},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"api_token_wo":      v.ApiTokenWo,
+			"api_url":           v.ApiUrl,
+			"service_access_wo": v.ServiceAccessWo,
+		})
+
+	return objVal, diags
+}
+
+func (v ConfigExternalKubernetesValue) Equal(o attr.Value) bool {
+	other, ok := o.(ConfigExternalKubernetesValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.ApiTokenWo.Equal(other.ApiTokenWo) {
+		return false
+	}
+
+	if !v.ApiUrl.Equal(other.ApiUrl) {
+		return false
+	}
+
+	if !v.ServiceAccessWo.Equal(other.ServiceAccessWo) {
+		return false
+	}
+
+	return true
+}
+
+func (v ConfigExternalKubernetesValue) Type(ctx context.Context) attr.Type {
+	return ConfigExternalKubernetesType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v ConfigExternalKubernetesValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"api_token_wo":      basetypes.StringType{},
+		"api_url":           basetypes.StringType{},
+		"service_access_wo": basetypes.StringType{},
+	}
 }
 
 var _ basetypes.ObjectTypable = ConfigHvmType{}

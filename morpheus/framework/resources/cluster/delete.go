@@ -40,9 +40,11 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		return
 	}
 
-	// We'll do a force delete so that we can delete
-	// clusters that are in a provisioning state.
-	deleteReq := client.ClustersAPI.DeleteCluster(ctx, id).Force("on")
+	// We'll do a force delete so that we can delete clusters that are in a
+	// provisioning state. An external Kubernetes registration additionally
+	// asks Morpheus to leave the cluster's resources alone (see
+	// externalKubernetesDeleteParams).
+	deleteReq := applyDeleteParams(client.ClustersAPI.DeleteCluster(ctx, id), data)
 	result, hresp, err := deleteReq.Execute()
 	if err := errfmt.CheckDeleted(result, err, hresp); err != nil {
 		resp.Diagnostics.AddError(
