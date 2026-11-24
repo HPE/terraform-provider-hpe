@@ -47,9 +47,12 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # 1.14 or later: `terraform providers schema` only describes the
+      # provider's actions from 1.14, and tfplugindocs renders their pages
+      # from it.
       - uses: hashicorp/setup-terraform@v4
         with:
-          terraform_version: 1.12.2
+          terraform_version: 1.14.5
       - run: go version
       - run: terraform version
       - run: make docs

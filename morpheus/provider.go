@@ -114,6 +114,7 @@ func (p *MorpheusProvider) Configure(ctx context.Context, req provider.Configure
 	cf := p.NewClientFactory(m)
 	resp.ResourceData = cf
 	resp.DataSourceData = cf
+	resp.ActionData = cf
 }
 
 // missingConnectionDetails is reported when neither the connection details nor

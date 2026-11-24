@@ -20,10 +20,9 @@ var _ MappedNullable = &ListVDIPools200ResponseAllOfVdiPoolsInnerConfigBackup{}
 
 // ListVDIPools200ResponseAllOfVdiPoolsInnerConfigBackup struct for ListVDIPools200ResponseAllOfVdiPoolsInnerConfigBackup
 type ListVDIPools200ResponseAllOfVdiPoolsInnerConfigBackup struct {
-	CreateBackup *bool   `json:"createBackup,omitempty"`
-	JobAction    *string `json:"jobAction,omitempty"`
-	// Number of backups the backup job retains, an integer. The block is stored as the client sent it, so a pool created by a client that sent the count as a numeric string returns it as that string.
-	JobRetentionCount    *int32                 `json:"jobRetentionCount,omitempty"`
+	CreateBackup         *bool                  `json:"createBackup,omitempty"`
+	JobAction            *string                `json:"jobAction,omitempty"`
+	JobRetentionCount    *string                `json:"jobRetentionCount,omitempty"`
 	ProviderBackupType   NullableInt64          `json:"providerBackupType,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }

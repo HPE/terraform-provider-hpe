@@ -22,10 +22,9 @@ var _ MappedNullable = &ListInstances200ResponseAllOfInstancesInnerConfigBackup{
 
 // ListInstances200ResponseAllOfInstancesInnerConfigBackup struct for ListInstances200ResponseAllOfInstancesInnerConfigBackup
 type ListInstances200ResponseAllOfInstancesInnerConfigBackup struct {
-	CreateBackup *bool   `json:"createBackup,omitempty"`
-	JobAction    *string `json:"jobAction,omitempty"`
-	// Number of backups the instance's backup job retains. The appliance writes an integer when it fills the backup settings from the tenant's defaults at provision time. The block is stored as the creating client sent it, so an instance created by a client that sent the count as a numeric string returns it as that string.
-	JobRetentionCount    *int32                 `json:"jobRetentionCount,omitempty"`
+	CreateBackup         *bool                  `json:"createBackup,omitempty"`
+	JobAction            *string                `json:"jobAction,omitempty"`
+	JobRetentionCount    *string                `json:"jobRetentionCount,omitempty"`
 	ProviderBackupType   NullableInt64          `json:"providerBackupType,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }

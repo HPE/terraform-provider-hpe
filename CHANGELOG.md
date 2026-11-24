@@ -14,6 +14,22 @@
 
 ## New resources
 
+### Actions: `hpe_morpheus_cloud_refresh` and `hpe_morpheus_integration_refresh` (MORPH-21069)
+
+The provider's first Terraform **actions** (Terraform 1.14 or later). Both refresh something Morpheus
+otherwise syncs on its own schedule, and by default wait for the sync to finish, reporting progress and
+failing if the sync does:
+
+- **`hpe_morpheus_cloud_refresh`** — sync a cloud now (`cloud_id`); or queue its `daily` inventory or
+  `costing` invoice job (`mode`, with `period` and `rebuild` for costing).
+- **`hpe_morpheus_integration_refresh`** — sync an integration now (`integration_id`): a Git repository's
+  new commits, an automation server's inventory.
+
+Invoke them on demand with `terraform apply -invoke=action.<type>.<name>`, or trigger them from any
+resource's `lifecycle.action_trigger` — including the provider's older resources, since Terraform
+evaluates the trigger. The *Actions* guide covers both, and the caveat that a trigger fires on the
+resource's own changes, not on what it points at.
+
 ### `hpe_morpheus_instances` data source
 
 Instances can now be discovered by criteria rather than one at a time by `id` or exact `name`. The

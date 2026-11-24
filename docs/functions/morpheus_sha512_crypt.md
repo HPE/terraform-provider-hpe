@@ -54,4 +54,3 @@ morpheus_sha512_crypt(password string, salt string, rounds number) string
 1. `password` (String) Password as UTF-8 bytes, at most 4096 bytes; NUL bytes are rejected. Empty passwords are accepted.
 1. `salt` (String) Explicit salt: 1 to 16 characters from ./0-9A-Za-z.
 1. `rounds` (Number) Iteration count from 1000 to 1000000; use 5000 for OpenSSL compatibility.
-

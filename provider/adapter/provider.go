@@ -190,7 +190,17 @@ func (p *ProviderAdapter) Actions(
 		return nil
 	}
 
-	return p.withActions.Actions(ctx)
+	var adaptedActions []func() action.Action
+	for _, f := range p.withActions.Actions(ctx) {
+		adaptedActions = append(
+			adaptedActions,
+			func() action.Action {
+				return NewAdaptedAction(f(), p)
+			},
+		)
+	}
+
+	return adaptedActions
 }
 
 func (p *ProviderAdapter) ConfigValidators(

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
+	"github.com/hashicorp/terraform-plugin-framework/action"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
@@ -29,6 +30,7 @@ var (
 	_ provider.Provider                       = &HpeProvider{}
 	_ provider.ProviderWithEphemeralResources = &HpeProvider{}
 	_ provider.ProviderWithFunctions          = &HpeProvider{}
+	_ provider.ProviderWithActions            = &HpeProvider{}
 )
 
 func New(
@@ -147,6 +149,7 @@ func (p *HpeProvider) Configure(
 	resourceData := map[string]any{}
 	dataSourceData := map[string]any{}
 	ephemeralResourceData := map[string]any{}
+	actionData := map[string]any{}
 
 	// Parse the parent raw config value as a map of block names → tftypes.Value.
 	// This is because we need to provide tftypes.Value for the 'Raw' part of
@@ -239,11 +242,16 @@ func (p *HpeProvider) Configure(
 		if childConfigResp.EphemeralResourceData != nil {
 			ephemeralResourceData[childMetaResp.TypeName] = childConfigResp.EphemeralResourceData
 		}
+
+		if childConfigResp.ActionData != nil {
+			actionData[childMetaResp.TypeName] = childConfigResp.ActionData
+		}
 	}
 
 	resp.ResourceData = resourceData
 	resp.DataSourceData = dataSourceData
 	resp.EphemeralResourceData = ephemeralResourceData
+	resp.ActionData = actionData
 
 	wg.Wait()
 }
@@ -282,6 +290,22 @@ func (p *HpeProvider) EphemeralResources(
 	}
 
 	return ephemerals
+}
+
+// Actions gathers the actions of the child providers that define any. Actions
+// are a Terraform 1.14 feature; an older Terraform ignores them.
+func (p *HpeProvider) Actions(
+	ctx context.Context,
+) []func() action.Action {
+	var actions []func() action.Action
+
+	for _, s := range p.childProviders {
+		if ap, ok := s.(provider.ProviderWithActions); ok {
+			actions = append(actions, ap.Actions(ctx)...)
+		}
+	}
+
+	return actions
 }
 
 func (p *HpeProvider) Functions(
