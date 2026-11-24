@@ -231,12 +231,53 @@ jobs:
               bad "${short} (${subject}): could not look up the pull request for ${origin:0:12}."
               continue
             fi
+            # A change that reached the dev branch under a pull request
+            # without being its merge commit (a pull request that merged as two
+            # commits) has none of its own. The picking tool then names the
+            # pull request in an Original-Pull-Request trailer, on a person's
+            # say-so. It is honoured only when that pull request is merged and
+            # the cited commit IS its change: squashing the pull request's head
+            # onto the cited commit's parent must give the cited commit's tree,
+            # which is what a squash merge would have produced.
+            trusted=""
             if [ -z "$pr" ]; then
-              bad "${short} (${subject}): ${origin:0:12} is not the merge commit of a merged pull request."
+              trusted=$(jq -r '.message' <<<"$row" | sed -nE 's/^Original-Pull-Request:[[:space:]]*#?([0-9]+)[[:space:]]*$/\1/p' | head -1)
+              if [ -n "$trusted" ]; then
+                if ! tpr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${trusted}" --jq \
+                             'if .merged_at != null then {number, base: .base.ref, head: .head.sha, labels: [.labels[].name]} | @json else empty end'); then
+                  bad "${short} (${subject}): could not look up pull request #${trusted} named in its Original-Pull-Request trailer."
+                  continue
+                fi
+                if [ -z "$tpr" ]; then
+                  bad "${short} (${subject}): #${trusted}, named in its Original-Pull-Request trailer, is not a merged pull request."
+                  continue
+                fi
+                thead=$(jq -r '.head' <<<"$tpr")
+                git fetch --quiet --no-tags origin "refs/pull/${trusted}/head" 2>/dev/null || true
+                if ! have "$origin" || ! have "$thead" \
+                   || ! tmb=$(git merge-base "$thead" "${origin}^1" 2>/dev/null); then
+                  bad "${short} (${subject}): #${trusted}, named in its Original-Pull-Request trailer, shares no history with ${origin:0:12}, so the trailer is not honoured."
+                  continue
+                fi
+                trc=0; ttree=$(git merge-tree --write-tree --merge-base="$tmb" "${origin}^1" "$thead" 2>/dev/null) || trc=$?
+                if [ "$trc" -gt 1 ]; then
+                  bad "${short} (${subject}): could not squash #${trusted} onto ${origin:0:12}'s parent (git merge-tree failed), so its Original-Pull-Request trailer is not honoured."
+                  continue
+                fi
+                if [ "$trc" -ne 0 ] || [ "$(head -n1 <<<"$ttree")" != "$(git rev-parse "${origin}^{tree}")" ]; then
+                  bad "${short} (${subject}): ${origin:0:12} is not what squashing #${trusted} onto its parent gives, so its Original-Pull-Request trailer is not honoured."
+                  continue
+                fi
+                pr=$(jq -c 'del(.head)' <<<"$tpr")
+              fi
+            fi
+            if [ -z "$pr" ]; then
+              bad "${short} (${subject}): ${origin:0:12} is not the merge commit of a merged pull request. If its pull request merged as more than one commit, rebuild the pick with the picking tool's --trust <sha>=<PR#> (see 'A commit with no pull request' in the tool's README)."
               continue
             fi
             number=$(jq -r '.number' <<<"$pr")
             base=$(jq -r '.base' <<<"$pr")
+            [ -z "$trusted" ] || echo "::notice::${short} (${subject}) is tied to #${number} by its Original-Pull-Request trailer; ${origin:0:12} is that pull request's change but not its merge commit."
 
             case "$base" in
               dev-*) ;;
