@@ -300,12 +300,14 @@ func setOptionalScalarsInCreate(
 	}
 }
 
-// helper function to nest schema values into config struct
+// helper function to nest schema values into config struct. The memory
+// ranges are sent as the appliance expects them; see memory_ranges.go.
 func setConfigInCreate(
-	_ context.Context,
+	ctx context.Context,
+	client *sdk.APIClient,
 	plan *ServicePlanModel,
 	addServicePlan *sdk.AddServicePlansRequestServicePlan,
-) {
+) error {
 	config := &sdk.AddServicePlansRequestServicePlanConfig{}
 
 	// top level fields first
@@ -320,12 +322,13 @@ func setConfigInCreate(
 	if !plan.ConfigRanges.IsNull() {
 		ranges := &sdk.AddServicePlansRequestServicePlanConfigRanges{}
 
-		if !plan.ConfigRanges.MinMemory.IsNull() {
-			ranges.MinMemory = plan.ConfigRanges.MinMemory.ValueInt64Pointer()
+		minMemory, maxMemory, err := memoryRangesFor(ctx, client, plan)
+		if err != nil {
+			return err
 		}
-		if !plan.ConfigRanges.MaxMemory.IsNull() {
-			ranges.MaxMemory = plan.ConfigRanges.MaxMemory.ValueInt64Pointer()
-		}
+		ranges.MinMemory = minMemory
+		ranges.MaxMemory = maxMemory
+
 		if !plan.ConfigRanges.MinStorage.IsNull() {
 			ranges.MinStorage = plan.ConfigRanges.MinStorage.ValueInt64Pointer()
 		}
@@ -360,14 +363,92 @@ func setConfigInCreate(
 		config.Ranges = ranges
 	}
 	addServicePlan.Config = config
+
+	return nil
 }
 
-// helper function to nest schema values into config struct for updates
+// memoryRangesFor returns the configured memory ranges as they are to be
+// sent — nil for one that is not configured — looking the appliance's
+// handling up only when one is.
+func memoryRangesFor(ctx context.Context, client *sdk.APIClient, plan *ServicePlanModel) (*int64, *int64, error) {
+	minSet := !plan.ConfigRanges.MinMemory.IsNull() && !plan.ConfigRanges.MinMemory.IsUnknown()
+	maxSet := !plan.ConfigRanges.MaxMemory.IsNull() && !plan.ConfigRanges.MaxMemory.IsUnknown()
+	if !minSet && !maxSet {
+		return nil, nil, nil
+	}
+
+	unit := "mb"
+	if !plan.MemorySizeType.IsNull() && !plan.MemorySizeType.IsUnknown() && plan.MemorySizeType.ValueString() != "" {
+		unit = plan.MemorySizeType.ValueString()
+	}
+
+	divisor, err := memoryRangeDivisor(ctx, client, unit)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var minMemory, maxMemory *int64
+	if minSet {
+		v, err := memoryRangeToSend("min_memory", plan.ConfigRanges.MinMemory.ValueInt64(), divisor, unit)
+		if err != nil {
+			return nil, nil, err
+		}
+		minMemory = &v
+	}
+	if maxSet {
+		v, err := memoryRangeToSend("max_memory", plan.ConfigRanges.MaxMemory.ValueInt64(), divisor, unit)
+		if err != nil {
+			return nil, nil, err
+		}
+		maxMemory = &v
+	}
+
+	return minMemory, maxMemory, nil
+}
+
+// configuredMemoryRanges returns the configured memory ranges in bytes, by
+// attribute name, for the check against what the appliance stored.
+func configuredMemoryRanges(plan *ServicePlanModel) map[string]*int64 {
+	out := map[string]*int64{}
+	if plan.ConfigRanges.IsNull() || plan.ConfigRanges.IsUnknown() {
+		return out
+	}
+
+	if !plan.ConfigRanges.MinMemory.IsNull() && !plan.ConfigRanges.MinMemory.IsUnknown() {
+		out["min_memory"] = plan.ConfigRanges.MinMemory.ValueInt64Pointer()
+	}
+	if !plan.ConfigRanges.MaxMemory.IsNull() && !plan.ConfigRanges.MaxMemory.IsUnknown() {
+		out["max_memory"] = plan.ConfigRanges.MaxMemory.ValueInt64Pointer()
+	}
+
+	return out
+}
+
+// storedMemoryRanges returns the memory ranges read back, by attribute name.
+func storedMemoryRanges(state *ServicePlanModel) map[string]*int64 {
+	out := map[string]*int64{}
+	if state.ConfigRanges.IsNull() || state.ConfigRanges.IsUnknown() {
+		return out
+	}
+
+	if !state.ConfigRanges.MinMemory.IsNull() {
+		out["min_memory"] = state.ConfigRanges.MinMemory.ValueInt64Pointer()
+	}
+	if !state.ConfigRanges.MaxMemory.IsNull() {
+		out["max_memory"] = state.ConfigRanges.MaxMemory.ValueInt64Pointer()
+	}
+
+	return out
+}
+
+// helper function to nest schema values into config struct for updates. The
+// memory ranges are sent as the appliance expects them; see memory_ranges.go.
 func setConfigInUpdate(
-	_ context.Context,
+	ctx context.Context,
+	client *sdk.APIClient,
 	plan *ServicePlanModel,
 	updateServicePlan *sdk.UpdateServicePlansRequestServicePlan,
-) {
+) error {
 	config := &sdk.UpdateServicePlansRequestServicePlanConfig{}
 
 	// top level config fields
@@ -381,12 +462,14 @@ func setConfigInUpdate(
 	// ConfigRanges
 	if !plan.ConfigRanges.IsNull() {
 		ranges := sdk.UpdateServicePlansRequestServicePlanConfigRanges{}
-		if !plan.ConfigRanges.MinMemory.IsNull() {
-			ranges.MinMemory = plan.ConfigRanges.MinMemory.ValueInt64Pointer()
+
+		minMemory, maxMemory, err := memoryRangesFor(ctx, client, plan)
+		if err != nil {
+			return err
 		}
-		if !plan.ConfigRanges.MaxMemory.IsNull() {
-			ranges.MaxMemory = plan.ConfigRanges.MaxMemory.ValueInt64Pointer()
-		}
+		ranges.MinMemory = minMemory
+		ranges.MaxMemory = maxMemory
+
 		if !plan.ConfigRanges.MinStorage.IsNull() {
 			ranges.MinStorage = plan.ConfigRanges.MinStorage.ValueInt64Pointer()
 		}
@@ -421,6 +504,8 @@ func setConfigInUpdate(
 	}
 
 	updateServicePlan.Config = config
+
+	return nil
 }
 
 func (r *Resource) Create(
@@ -487,7 +572,11 @@ func (r *Resource) Create(
 
 	setOptionalScalarsInCreate(&plan, addServicePlan)
 
-	setConfigInCreate(ctx, &plan, addServicePlan)
+	if err := setConfigInCreate(ctx, client, &plan, addServicePlan); err != nil {
+		resp.Diagnostics.AddError("create service plan resource", "service plan "+name+": "+err.Error())
+
+		return
+	}
 
 	addServicePlanRequest := &sdk.AddServicePlansRequest{ServicePlan: *addServicePlan}
 
@@ -534,6 +623,13 @@ func (r *Resource) Create(
 			"failed to read service plan state",
 			fmt.Sprintf("Service plan %d was created but could not be read", id),
 		)
+		taintResourceState(id)
+
+		return
+	}
+
+	if err := memoryRangesAsStored(configuredMemoryRanges(&plan), storedMemoryRanges(&state)); err != nil {
+		resp.Diagnostics.AddError("create service plan resource", fmt.Sprintf("service plan %d was created but %s", id, err.Error()))
 		taintResourceState(id)
 
 		return
@@ -653,14 +749,18 @@ func (r *Resource) Update(
 		servicePlan.PriceSets = updatePricesets
 	}
 
-	setConfigInUpdate(ctx, &plan, servicePlan)
-
 	client, err := r.NewClient(ctx)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"update service plan resource",
 			"failed to create client: "+err.Error(),
 		)
+
+		return
+	}
+
+	if err := setConfigInUpdate(ctx, client, &plan, servicePlan); err != nil {
+		resp.Diagnostics.AddError("update service plan resource", fmt.Sprintf("service plan %d: %s", id, err.Error()))
 
 		return
 	}
@@ -702,6 +802,12 @@ func (r *Resource) Update(
 			"update service plan resource",
 			fmt.Sprintf("service plan %d: failed to read from api", id),
 		)
+
+		return
+	}
+
+	if err := memoryRangesAsStored(configuredMemoryRanges(&plan), storedMemoryRanges(&updatedState)); err != nil {
+		resp.Diagnostics.AddError("update service plan resource", fmt.Sprintf("service plan %d: %s", id, err.Error()))
 
 		return
 	}

@@ -38,9 +38,17 @@ service_plan:
           - name: max_per_disk_size
             int64: {computed_optional_required: optional, description: Custom max per disk size in GB}
           - name: min_memory
-            int64: {computed_optional_required: optional, description: Custom min memory in bytes}
+            int64:
+              computed_optional_required: optional
+              description: >-
+                Custom min memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type`
+                (MiB or GiB), which is how the appliance stores it.
           - name: max_memory
-            int64: {computed_optional_required: optional, description: Custom max memory in bytes}
+            int64:
+              computed_optional_required: optional
+              description: >-
+                Custom max memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type`
+                (MiB or GiB), which is how the appliance stores it.
           - name: min_cores
             int64: {computed_optional_required: optional, description: Custom min cores}
           - name: max_cores
@@ -132,7 +140,9 @@ service_plan:
       state_for_unknown: true
     memory_size_type:
       computed_optional_required: computed_optional
-      description: Specifies range min / max memory multiplier
+      description: >-
+        The unit the Morpheus UI shows the plan's memory and memory ranges in, `mb` (the default) or
+        `gb`. The attributes themselves are in bytes.
     storage_size_type:
       computed_optional_required: computed_optional
       description: Specifies range min / max storage multiplier

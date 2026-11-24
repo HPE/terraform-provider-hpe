@@ -53,8 +53,8 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 					},
 					"max_memory": schema.Int64Attribute{
 						Optional:            true,
-						Description:         "Custom max memory in bytes",
-						MarkdownDescription: "Custom max memory in bytes",
+						Description:         "Custom max memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type` (MiB or GiB), which is how the appliance stores it.",
+						MarkdownDescription: "Custom max memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type` (MiB or GiB), which is how the appliance stores it.",
 					},
 					"max_per_disk_size": schema.Int64Attribute{
 						Optional:            true,
@@ -83,8 +83,8 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 					},
 					"min_memory": schema.Int64Attribute{
 						Optional:            true,
-						Description:         "Custom min memory in bytes",
-						MarkdownDescription: "Custom min memory in bytes",
+						Description:         "Custom min memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type` (MiB or GiB), which is how the appliance stores it.",
+						MarkdownDescription: "Custom min memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type` (MiB or GiB), which is how the appliance stores it.",
 					},
 					"min_per_disk_size": schema.Int64Attribute{
 						Optional:            true,
@@ -203,8 +203,8 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 			"memory_size_type": schema.StringAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Specifies range min / max memory multiplier",
-				MarkdownDescription: "Specifies range min / max memory multiplier",
+				Description:         "The unit the Morpheus UI shows the plan's memory and memory ranges in, `mb` (the default) or `gb`. The attributes themselves are in bytes.",
+				MarkdownDescription: "The unit the Morpheus UI shows the plan's memory and memory ranges in, `mb` (the default) or `gb`. The attributes themselves are in bytes.",
 				Validators: []validator.String{
 					stringvalidator.OneOf(
 						"gb",

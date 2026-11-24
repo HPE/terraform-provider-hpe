@@ -120,6 +120,17 @@ only images synced from a cloud and `System` only system images; it is ignored w
 several images share a name and type, the "multiple images were returned" error now lists their
 ids, so the lookup can be narrowed with `filter_type` or made by `id`.
 
+## Bug fixes
+
+### `hpe_morpheus_service_plan`: memory ranges on Morpheus 9.1 (MORPH-21130)
+
+Morpheus 9.1 stores a plan's memory ranges (`config_ranges.min_memory`, `max_memory`) in bytes but reads a
+request's values in the unit of `memory_size_type`, so the byte values the resource sent were multiplied
+by 1 MiB and every apply failed with "Provider produced inconsistent result after apply". The resource
+now sends the ranges as the appliance expects for its version and reads bytes back everywhere; a value
+that is not a whole number of the unit is reported, since 9.1 cannot store it. The attributes stay in
+bytes.
+
 # v2.3.0 Release Notes
 
 ## Support

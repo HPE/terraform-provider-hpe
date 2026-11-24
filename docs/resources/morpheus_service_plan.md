@@ -56,7 +56,7 @@ resource "hpe_morpheus_service_plan" "example_service_plan" {
 - `max_cores` (Number) Max number of total cores
 - `max_cpu` (Number) Max CPU's
 - `max_disks` (Number) Max disks allowed
-- `memory_size_type` (String) Specifies range min / max memory multiplier
+- `memory_size_type` (String) The unit the Morpheus UI shows the plan's memory and memory ranges in, `mb` (the default) or `gb`. The attributes themselves are in bytes.
 - `price_set_ids` (Set of Number) The IDs of the price sets included in the service plan
 - `sort_order` (Number) Sort order
 - `storage_size_type` (String) Specifies range min / max storage multiplier
@@ -68,13 +68,13 @@ Optional:
 
 - `max_cores` (Number) Custom max cores
 - `max_cores_per_socket` (Number) Custom max cores allowed per socket
-- `max_memory` (Number) Custom max memory in bytes
+- `max_memory` (Number) Custom max memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type` (MiB or GiB), which is how the appliance stores it.
 - `max_per_disk_size` (Number) Custom max per disk size in GB
 - `max_sockets` (Number) Custom max sockets
 - `max_storage` (Number) Custom max storage in GB
 - `min_cores` (Number) Custom min cores
 - `min_cores_per_socket` (Number) Custom min cores allowed per socket
-- `min_memory` (Number) Custom min memory in bytes
+- `min_memory` (Number) Custom min memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type` (MiB or GiB), which is how the appliance stores it.
 - `min_per_disk_size` (Number) Custom min per disk size in GB
 - `min_sockets` (Number) Custom min sockets
 - `min_storage` (Number) Custom min storage in GB
@@ -87,6 +87,8 @@ Service Plans determine the memory, storage, and cores configuration during prov
 
 ## Memory and Storage Size Types
 The `memory_size_type` and `storage_size_type` attributes control the visual representation in the Morpheus UI of the storage unit used for the top-level `max_memory` and `max_storage` fields. The API has logic to resize the internal byte representation of `max_memory` and `max_storage` on performing a PUT to the Service Plans API.
+
+The memory ranges (`config_ranges.min_memory` and `max_memory`) are in bytes, which is how Morpheus stores them and compares them with an instance's memory. Morpheus 9.1 and later store them in whole units of `memory_size_type` — a range must be a whole number of MiB (or GiB when `memory_size_type` is `gb`), and the provider reports a value that is not.
 
 ## Custom Ranges
 The custom ranges found in the `config_ranges` attributes control the minimum and maximum ranges of various system properties when the Service Plan is applied to an Instance. For these to be set, the accompanying `custom` Boolean attribute must be set to `true`. For example, to set a maximum storage for the Service Plan, set `custom_max_storage` to `true` and set the `max_storage` attribute to the desired max storage.
