@@ -3387,7 +3387,7 @@ func (r ApiListVirtualImagesRequest) Id(id []int64) ApiListVirtualImagesRequest 
 	return r
 }
 
-// Filter by description. Repeatable — supply the parameter more than once to match any of several descriptions.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?description&#x3D;ubuntu%&#x60;. This is not a regular expression.  Optional. When omitted, no description filter is applied.
+// Filter by description. Repeatable — supply the parameter more than once to match any of several descriptions.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?description&#x3D;ubuntu%25&#x60; (the value &#x60;ubuntu%&#x60;, URL-encoded). This is not a regular expression.  Optional. When omitted, no description filter is applied.
 func (r ApiListVirtualImagesRequest) Description(description []string) ApiListVirtualImagesRequest {
 	r.description = &description
 	return r

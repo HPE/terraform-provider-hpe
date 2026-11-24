@@ -45,7 +45,6 @@ import (
 	contactds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/contact"
 	costingds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/costing"
 	credentialds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/credential"
-	cypherds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/cypher"
 	environmentds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/environment"
 	groupds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/group"
 	integrationds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/integration"
@@ -84,7 +83,6 @@ func Provider() *schema.Provider {
 			"hpe_morpheus_cluster_package":                  template.ResourceClusterPackage(),
 			"hpe_morpheus_contact":                          contact.ResourceContact(),
 			"hpe_morpheus_credential":                       credential.ResourceCredential(),
-			"hpe_morpheus_cypher_secret":                    cypher.ResourceCypherSecret(),
 			"hpe_morpheus_cypher_tfvars":                    cypher.ResourceCypherTFVars(),
 			"hpe_morpheus_environment":                      environment.ResourceEnvironment(),
 			"hpe_morpheus_execute_schedule":                 automation.ResourceExecuteSchedule(),
@@ -165,7 +163,6 @@ func Provider() *schema.Provider {
 			"hpe_morpheus_cluster_type":               clusterds.DataSourceClusterType(),
 			"hpe_morpheus_contact":                    contactds.DataSourceContact(),
 			"hpe_morpheus_credential":                 credentialds.DataSourceCredential(),
-			"hpe_morpheus_cypher_secret":              cypherds.DataSourceCypherSecret(),
 			"hpe_morpheus_environments":               environmentds.DataSourceEnvironments(),
 			"hpe_morpheus_execute_schedule":           automationds.DataSourceExecuteSchedule(),
 			"hpe_morpheus_file_template":              templateds.DataSourceFileTemplate(),

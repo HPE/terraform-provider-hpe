@@ -5190,19 +5190,19 @@ func (r ApiListInstancesRequest) Name(name string) ApiListInstancesRequest {
 	return r
 }
 
-// Filter by display name. Repeatable — supply the parameter more than once to match any of several display names.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?displayName&#x3D;web-%&#x60;. This is not a regular expression.  Optional. When omitted, no display name filter is applied.
+// Filter by display name. Repeatable — supply the parameter more than once to match any of several display names.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?displayName&#x3D;web-%25&#x60; (the value &#x60;web-%&#x60;, URL-encoded). This is not a regular expression.  Optional. When omitted, no display name filter is applied.
 func (r ApiListInstancesRequest) DisplayName(displayName []string) ApiListInstancesRequest {
 	r.displayName = &displayName
 	return r
 }
 
-// Filter by the instance&#39;s underlying &#x60;name&#x60; — the value the API returns as &#x60;name&#x60; — ignoring any display name. Repeatable — supply the parameter more than once to match any of several names.  Use this rather than &#x60;name&#x60; when instances carry display names: &#x60;name&#x60; matches &#x60;displayName&#x60; where one is set and only falls back to &#x60;name&#x60; where there is none, whereas this parameter always matches &#x60;name&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?externalName&#x3D;web-%&#x60;. This is not a regular expression.  Optional. When omitted, no filter is applied.
+// Filter by the instance&#39;s underlying &#x60;name&#x60; — the value the API returns as &#x60;name&#x60; — ignoring any display name. Repeatable — supply the parameter more than once to match any of several names.  Use this rather than &#x60;name&#x60; when instances carry display names: &#x60;name&#x60; matches &#x60;displayName&#x60; where one is set and only falls back to &#x60;name&#x60; where there is none, whereas this parameter always matches &#x60;name&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?externalName&#x3D;web-%25&#x60; (the value &#x60;web-%&#x60;, URL-encoded). This is not a regular expression.  Optional. When omitted, no filter is applied.
 func (r ApiListInstancesRequest) ExternalName(externalName []string) ApiListInstancesRequest {
 	r.externalName = &externalName
 	return r
 }
 
-// Filter by description. Repeatable — supply the parameter more than once to match any of several descriptions.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?description&#x3D;%production%&#x60;. This is not a regular expression.  Optional. When omitted, no description filter is applied.
+// Filter by description. Repeatable — supply the parameter more than once to match any of several descriptions.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?description&#x3D;%25production%25&#x60; (the value &#x60;%production%&#x60;, URL-encoded). This is not a regular expression.  Optional. When omitted, no description filter is applied.
 func (r ApiListInstancesRequest) Description(description []string) ApiListInstancesRequest {
 	r.description = &description
 	return r
@@ -5232,13 +5232,13 @@ func (r ApiListInstancesRequest) PlanId(planId int64) ApiListInstancesRequest {
 	return r
 }
 
-// Filter by service plan name. Repeatable — supply the parameter more than once to match any of several plans.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?plan&#x3D;2 CPU%&#x60;. This is not a regular expression. To filter by plan ID or code use &#x60;planId&#x60; or &#x60;planCode&#x60;.  Optional. When omitted, no plan filter is applied.
+// Filter by service plan name. Repeatable — supply the parameter more than once to match any of several plans.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?plan&#x3D;2%20CPU%25&#x60; (the value &#x60;2 CPU%&#x60;, URL-encoded). This is not a regular expression. To filter by plan ID or code use &#x60;planId&#x60; or &#x60;planCode&#x60;.  Optional. When omitted, no plan filter is applied.
 func (r ApiListInstancesRequest) Plan(plan []string) ApiListInstancesRequest {
 	r.plan = &plan
 	return r
 }
 
-// Filter by service plan code. Repeatable — supply the parameter more than once to match any of several plans.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?planCode&#x3D;vm-%&#x60;. This is not a regular expression. To filter by plan ID or name use &#x60;planId&#x60; or &#x60;plan&#x60;.  Optional. When omitted, no plan filter is applied.
+// Filter by service plan code. Repeatable — supply the parameter more than once to match any of several plans.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard, for example &#x60;?planCode&#x3D;vm-%25&#x60; (the value &#x60;vm-%&#x60;, URL-encoded). This is not a regular expression. To filter by plan ID or name use &#x60;planId&#x60; or &#x60;plan&#x60;.  Optional. When omitted, no plan filter is applied.
 func (r ApiListInstancesRequest) PlanCode(planCode []string) ApiListInstancesRequest {
 	r.planCode = &planCode
 	return r

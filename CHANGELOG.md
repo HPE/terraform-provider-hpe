@@ -63,6 +63,36 @@ plans a **replacement** of the registration; a credential changed on the applian
 is reported as a warning on the next plan (the provider compares a digest, never the value).
 Destroying the resource only **unregisters** the cluster from the appliance: the Kubernetes cluster
 itself, and the workloads on it, are left running.
+### `hpe_morpheus_cypher_secret` rebuilt on the plugin framework; a secret can stay out of state (MORPH-21043)
+### `hpe_morpheus_cypher_secret` rebuilt on the plugin framework; object mode; a secret can stay out of state (MORPH-21043, MORPH-21127)
+
+The resource and its data source move from the legacy SDK to the plugin framework. The schema is
+unchanged (`key`, `value`, `ttl`, `id`) and existing state loads as is — no state surgery and no
+replacement on the first plan — with these additions:
+
+- **`value_json`**: a secret stored in the cypher's **object mode**, each field of the JSON object a
+  separate entry in the secret (for example `jsonencode({ username = "svc", password = "..." })`).
+  Read back as the stored object; a re-encoding of the same object (key order, whitespace) is not a
+  change. The data source reads an object-mode secret as `value_json` too.
+- **`value_wo`** and **`value_json_wo`**, write-only forms of the two: sent to Morpheus and never
+  stored in the state file. Exactly one of the four value attributes is set. A change is detected
+  through a sha256 digest kept in the resource's private state, and a change made in Morpheus itself
+  (the Cypher UI, another client) is detected on refresh by comparing what Morpheus holds with what
+  was last written; either plans an in-place update that writes the configured value back.
+  `write_only_revision` records when it was last written.
+- Import takes the secret's **key** and reads the secret into state (`value` or `value_json`), so a
+  configuration that keeps it in state plans no change; the legacy resource could not import a
+  secret it could then read. A write-only configuration takes the secret over with one write, or is
+  imported with the digest of its configured value (`<key>#value_wo=<sha256 hex>`) to keep it out of
+  the state file from the start.
+
+Two behaviour changes fix a defect reported from a customer POC. A changed value or `ttl` is now
+written **in place** — Cypher's write is a create-or-update — where the legacy resource destroyed
+and recreated the secret; and a write whose read-back Morpheus answers with 404 is an error that
+names the path, where the legacy resource emptied its state and Terraform failed with *Provider
+produced inconsistent result after apply … Root object was present, but now absent*, leaving the
+secret to be destroyed by hand. A secret deleted in Morpheus, or whose lease has expired, is still
+recreated on the next apply. `hpe_morpheus_cypher_tfvars` is unchanged.
 
 ### `hpe_morpheus_image`: synced and system images are found by name
 

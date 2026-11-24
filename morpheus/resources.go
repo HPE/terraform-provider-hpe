@@ -21,6 +21,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/clusteraffinitygroupmember"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/clusternamespace"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/containerscript"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/cyphersecret"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/datastore"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/deployment"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/group"
@@ -190,6 +191,7 @@ func (p *MorpheusProvider) Resources(
 
 		// Appliance settings: ported from SDKv2 to the plugin framework so the
 		// SMTP and proxy passwords and the currency key can be write-only.
+		cyphersecret.NewResource,
 		settingappliance.NewResource,
 
 		// Backup settings: ported from SDKv2 to the plugin framework, with

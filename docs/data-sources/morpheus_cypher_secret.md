@@ -2,11 +2,11 @@
 page_title: "hpe_morpheus_cypher_secret Data Source - terraform-provider-hpe"
 subcategory: "Morpheus"
 description: |-
-  Provides a Morpheus cypher secret data source.
+  Reads a secret from the Morpheus Cypher secret/ mount by its key.
 ---
 # hpe_morpheus_cypher_secret (Data Source)
 
-Provides a Morpheus cypher secret data source.
+Reads a secret from the Morpheus Cypher `secret/` mount by its key.
 
 ## Example Usage
 
@@ -21,10 +21,11 @@ data "hpe_morpheus_cypher_secret" "example" {
 
 ### Required
 
-- `key` (String) The path of the cypher secret, excluding the secret prefix
+- `key` (String) The path of the secret within the `secret/` mount, without the `secret/` prefix.
 
 ### Read-Only
 
-- `id` (Number) The ID of this resource.
-- `ttl` (Number) The time to live of the cypher secret
-- `value` (String) The cypher secret value
+- `id` (Number) The ID of the cypher secret.
+- `ttl` (Number) The lease duration of the secret in seconds; 0 means it never expires.
+- `value` (String, Sensitive) The secret's value when it is a string; null for an object-mode secret.
+- `value_json` (String, Sensitive) The secret as a JSON object when it is stored in the cypher's object mode; null for a string secret.

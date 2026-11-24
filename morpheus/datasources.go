@@ -15,6 +15,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/clusterlayout"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/clusterlayouts"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/clusters"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/cyphersecret"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/datastore"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/datastores"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/datastoretypes"
@@ -119,6 +120,7 @@ func (p *MorpheusProvider) DataSources(
 ) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		backup.NewDataSource,
+		cyphersecret.NewDataSource,
 		backuptype.NewDataSource,
 		cluster.NewDataSource,
 		clusters.NewDataSource,

@@ -2,19 +2,70 @@
 page_title: "hpe_morpheus_cypher_secret Resource - terraform-provider-hpe"
 subcategory: "Morpheus"
 description: |-
-  Provides a Morpheus cypher secret resource.
+  Manages a secret in the Morpheus Cypher secret/ mount. The API path is secret/<key>; the
+  value is written with the create-or-update write, so a changed value or ttl is applied in
+  place. Use value_wo to keep the secret out of the state file.
 ---
 # hpe_morpheus_cypher_secret (Resource)
 
-Provides a Morpheus cypher secret resource.
+Manages a secret in the Morpheus Cypher `secret/` mount. The API path is `secret/<key>`; the
+value is written with the create-or-update write, so a changed value or ttl is applied in
+place. Use `value_wo` to keep the secret out of the state file.
 
 ## Example Usage
 
 ```terraform
+# A secret in the Cypher secret/ mount, kept out of the Terraform state:
+# value_wo is written to Morpheus but never stored; a change is detected
+# through a digest kept in private state, and a change made in Morpheus
+# itself is detected on refresh and the configured value written back.
 resource "hpe_morpheus_cypher_secret" "tf_example_cypher_secret" {
-  key   = "apipassword"
-  value = "password123"
-  ttl   = 86400
+  key      = "apipassword"
+  value_wo = "password123"
+  ttl      = 86400
+}
+
+# The same secret with its value in state (readable through the data source
+# and by other resources that cannot take an ephemeral value).
+# resource "hpe_morpheus_cypher_secret" "in_state" {
+#   key   = "apipassword-in-state"
+#   value = "password123"
+# }
+```
+
+## The secret's value: four forms
+
+Exactly one of `value`, `value_wo`, `value_json` and `value_json_wo` is set.
+
+- **A string** (`value`, `value_wo`) is stored as it is.
+- **An object** (`value_json`, `value_json_wo`, a JSON object such as `jsonencode({ username = "svc", password = "..." })`)
+  is stored in the cypher's object mode, each field a separate entry in the secret. The stored object is
+  read back as JSON; a re-encoding of the same object (key order, whitespace) is not a change.
+- The **`_wo` forms are write-only**: the value is sent to Morpheus and never stored in the Terraform
+  state. A change to it is detected through a sha256 digest kept in the resource's private state, and a
+  change made in Morpheus itself (the Cypher UI, another client) is detected on refresh by comparing what
+  Morpheus holds with what was last written; either plans an in-place update that writes the configured
+  value back. `write_only_revision` records when it was last written.
+- `value` and `value_json` keep the secret in state (readable by other resources); they are read back from
+  Morpheus on every refresh, so a change made elsewhere shows as drift in the plan.
+
+A changed value or `ttl` is written in place — Cypher's write is a create-or-update — so the secret is
+never destroyed and recreated. Changing `key` replaces it: a different path is a different secret. A
+secret deleted in Morpheus, or whose lease has expired, is recreated on the next apply.
+
+```terraform
+# A secret stored in the cypher's object mode: each field is a separate entry
+# in the secret. value_json_wo keeps the object out of the Terraform state;
+# value_json keeps it in state and reads the stored object back on refresh and
+# import (key order and whitespace are not changes).
+resource "hpe_morpheus_cypher_secret" "tf_example_cypher_secret_object" {
+  key = "apicredentials"
+  value_json_wo = jsonencode({
+    username = "svc-account"
+    password = "password123"
+    port     = 8443
+  })
+  ttl = 86400
 }
 ```
 
@@ -23,21 +74,52 @@ resource "hpe_morpheus_cypher_secret" "tf_example_cypher_secret" {
 
 ### Required
 
-- `key` (String) The path of the cypher secret, excluding the secret prefix
-- `value` (String, Sensitive) The value of the cypher secret
+- `key` (String) The path of the secret within the `secret/` mount, without the `secret/` prefix (for
+example `gitlab/token`). Changing it replaces the secret.
 
 ### Optional
 
-- `ttl` (Number) The time to live of the cypher secret
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
+- `ttl` (Number) The lease duration of the secret in seconds; 0, the default, means it never expires.
+Changing it updates the secret in place.
+- `value` (String, Sensitive) The secret's value, a string stored in the Terraform state. Prefer `value_wo`, which is
+never stored in state. Exactly one of `value`, `value_wo`, `value_json` and
+`value_json_wo` must be set. Changing it updates the secret in place.
+- `value_json` (String, Sensitive) The secret as a JSON object, stored in the cypher's object mode: each field is a
+separate entry in the secret — for example `jsonencode({ username = "svc", password =
+"..." })`. Stored in the Terraform state and read back as the stored object; key order
+and whitespace are not changes. Prefer `value_json_wo`, which is never stored in state.
+Exactly one of `value`, `value_wo`, `value_json` and `value_json_wo` must be set.
+- `value_json_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) The secret as a JSON object (see `value_json`), write-only: never stored in state.
+Changes are detected through a private-state digest and through the object Morpheus
+holds, and applied in place. Exactly one of `value`, `value_wo`, `value_json` and
+`value_json_wo` must be set.
+- `value_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) The secret's value, a string, write-only: never stored in state. Changes are detected
+through a private-state digest and through the value Morpheus holds (see
+`write_only_revision`), and applied in place. Exactly one of `value`, `value_wo`,
+`value_json` and `value_json_wo` must be set.
 
 ### Read-Only
 
-- `id` (String) The ID of the cypher secret
+- `id` (String) The ID of the cypher secret.
+- `write_only_revision` (Number) The time, in seconds since the Unix epoch, at which `value_wo` or `value_json_wo` was last sent to Morpheus.
+Changes whenever that value changes; not configurable.
 
 ## Import
 
-Import is supported using the following syntax:
+A secret is imported by its key (the path below the `secret/` mount, as configured). `id` and `ttl` are
+read on import, and so is the secret itself — into `value` for a string, `value_json` for an object — so a
+configuration that keeps the value in state plans no change. A write-only configuration takes the secret
+over with one write on its first apply; to keep the value out of the state file from the start, import
+with the digest of the configured value instead:
 
 ```shell
-terraform import hpe_morpheus_cypher_secret.tf_example_cypher_secret 1
+# A cypher secret is imported by its key (the path below the secret/ mount, as
+# configured). The import reads the secret into state as value (a string) or
+# value_json (an object). To keep a write-only secret out of the state file
+# from the start, append the sha256 digest of the configured value instead.
+terraform import hpe_morpheus_cypher_secret.tf_example_cypher_secret apipassword
+terraform import hpe_morpheus_cypher_secret.tf_example_cypher_secret "apipassword#value_wo=<sha256 hex>"
+terraform import hpe_morpheus_cypher_secret.tf_example_cypher_secret_object "apicredentials#value_json_wo=<sha256 hex>"
 ```
