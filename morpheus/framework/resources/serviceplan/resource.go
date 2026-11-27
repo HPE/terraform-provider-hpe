@@ -58,11 +58,15 @@ func (r *Resource) Schema(
 	resp.Schema = ServicePlanResourceSchema(ctx)
 }
 
-// populate service plan resource model with current API values
+// populate service plan resource model with current API values. prior is the
+// config_ranges the plan (on create and update) or the prior state (on a
+// refresh; null on import) carries: it decides how an appliance ranges object
+// with no value in it is read back.
 func getServicePlanAsState(
 	ctx context.Context,
 	id int64,
 	client *sdk.APIClient,
+	prior ConfigRangesValue,
 ) (ServicePlanModel, bool, diag.Diagnostics) {
 	var state ServicePlanModel
 	var diags diag.Diagnostics
@@ -120,12 +124,41 @@ func getServicePlanAsState(
 			apiConfig.Ranges.MaxPerDiskSize.Get(),
 		)
 
-		configRangesValue, diags := NewConfigRangesValue(
-			ConfigRangesValue{}.AttributeTypes(ctx), configRanges,
-		)
+		// After an edit in the Morpheus UI the plan's config.ranges is an
+		// object whose members are all empty ("" or null): no range at all,
+		// which a configuration that sets no config_ranges must read back as
+		// null, not as a block of nulls (an inconsistent result after apply,
+		// and a diff the resource cannot apply on refresh). MORPH-21044.
+		//
+		// A configuration that does set the block with every member null (an
+		// empty block, or members that all evaluate to null) plans an object
+		// of nulls, and must read that back: collapsing it to null would be
+		// the same inconsistent result the other way round.
+		if allNull(configRanges) && (prior.IsNull() || prior.IsUnknown()) {
+			state.ConfigRanges = NewConfigRangesValueNull()
+		} else {
+			configRangesValue, diags := NewConfigRangesValue(
+				ConfigRangesValue{}.AttributeTypes(ctx), configRanges,
+			)
+			if diags.HasError() {
+				return state, false, diags
+			}
+			state.ConfigRanges = configRangesValue
+		}
+	} else if !prior.IsNull() && !prior.IsUnknown() {
+		// No ranges object at all on the appliance, and a configured block:
+		// the block reads back with every member null, so a block configured
+		// that way matches and one with values shows them as to be set.
+		nulls := map[string]attr.Value{}
+		for name := range (ConfigRangesValue{}).AttributeTypes(ctx) {
+			nulls[name] = types.Int64Null()
+		}
+
+		configRangesValue, diags := NewConfigRangesValue(ConfigRangesValue{}.AttributeTypes(ctx), nulls)
 		if diags.HasError() {
 			return state, false, diags
 		}
+
 		state.ConfigRanges = configRangesValue
 	}
 
@@ -613,7 +646,7 @@ func (r *Resource) Create(
 		})
 	}
 
-	state, found, diags := getServicePlanAsState(ctx, id, client)
+	state, found, diags := getServicePlanAsState(ctx, id, client, plan.ConfigRanges)
 	if !found && !diags.HasError() {
 		diags.AddError("failed to read service plan state", fmt.Sprintf("Service plan %d was created but could not be read", id))
 	}
@@ -792,7 +825,7 @@ func (r *Resource) Update(
 		return
 	}
 
-	updatedState, found, diags := getServicePlanAsState(ctx, id, client)
+	updatedState, found, diags := getServicePlanAsState(ctx, id, client, plan.ConfigRanges)
 	if !found && !diags.HasError() {
 		diags.AddError("update service plan resource", fmt.Sprintf("service plan %d not found after update", id))
 	}
@@ -839,7 +872,7 @@ func (r *Resource) Read(
 	}
 
 	id := plan.Id.ValueInt64()
-	state, found, diags := getServicePlanAsState(ctx, id, client)
+	state, found, diags := getServicePlanAsState(ctx, id, client, plan.ConfigRanges)
 	if diags.HasError() {
 		resp.Diagnostics.Append(diags...)
 
@@ -1041,4 +1074,15 @@ func (r *Resource) ValidateConfig(
 			}
 		}
 	}
+}
+
+// allNull reports whether every value of an attribute map is null.
+func allNull(values map[string]attr.Value) bool {
+	for _, v := range values {
+		if !v.IsNull() {
+			return false
+		}
+	}
+
+	return true
 }

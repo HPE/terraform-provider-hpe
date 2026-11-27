@@ -104,7 +104,7 @@ longer needed and will be removed in the 2.6 release. Changing it still re-sends
 remote_target_password_wo.
 - `remote_target_port` (String) The SSH port to connect to on the remote host, when execute_target is remote.
 - `remote_target_username` (String) The username used to connect to the remote host, when execute_target is remote.
-- `repository_id` (Number) The ID of the git repository integration that holds the script, when source_type is repository.
+- `repository_id` (Number) The ID of the Git repository that holds the script, when source_type is repository. This is the id of a repository of a Git integration, as listed by GET /api/options/codeRepositories, not the id of the integration itself. On the other source types it is ignored.
 - `result_type` (String) The format of the task result (value, keyValue, json).
 - `retry_count` (Number) The number of times to retry the task. Defaults to 5.
 - `retry_delay_seconds` (Number) The delay, in seconds, between retries. Defaults to 10.

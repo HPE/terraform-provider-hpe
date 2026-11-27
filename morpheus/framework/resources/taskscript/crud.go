@@ -169,6 +169,13 @@ func (k Kind) Create(
 		addTask.Labels = labels
 	}
 
+	// A repository the appliance does not know would be saved as none and
+	// fail later with a bare 500; check first (MORPH-21045).
+	resp.Diagnostics.Append(checkRepositoryExists(ctx, client, plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	addTask.File = planFileFields(plan).toAdd(plan.SourceType.ValueString())
 
 	opts := k.buildTaskOptions(plan)
@@ -288,6 +295,11 @@ func (k Kind) Update(
 		}
 
 		updTask.Labels = labels
+	}
+
+	resp.Diagnostics.Append(checkRepositoryExists(ctx, client, plan)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	updTask.File = planFileFields(plan).toUpdate(plan.SourceType.ValueString())

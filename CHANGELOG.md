@@ -139,6 +139,37 @@ now sends the ranges as the appliance expects for its version and reads bytes ba
 that is not a whole number of the unit is reported, since 9.1 cannot store it. The attributes stay in
 bytes.
 
+### `hpe_morpheus_cloud`: an attribute set to `""` no longer fails the apply (MORPH-21042)
+
+A configuration-map attribute configured as an empty string — `appliance_url = ""`,
+`data_center_name`, `external_id` or `keyboard_layout` — failed every apply,
+create included, with *Provider produced inconsistent result after apply … was cty.StringVal(""),
+but now null*: Morpheus stores an empty value as unset and the read mapped that to null while the
+plan carried `""`. A configured `""` is now read back as `""`; an omitted attribute still reads as
+null.
+
+### `hpe_morpheus_service_plan`: `config_ranges` stays null after a Morpheus UI edit (MORPH-21044)
+
+Saving a plan in the Morpheus UI leaves `config.ranges` behind as an object of empty members. A
+resource that configured no `config_ranges` then read it back as a block of nulls, so the next apply
+failed with *.config_ranges: was null, but now cty.ObjectVal(…)* and the next plan showed a change
+the resource could not apply. An all-empty `ranges` is now read as null; a block with a value is
+read as before. A `config_ranges` block the configuration does set is read back as a block even when
+every member is null.
+
+### `hpe_morpheus_task_shell_script` / `hpe_morpheus_task_powershell_script`: a clear error for an unknown Git repository (MORPH-21045)
+
+A `source_type = "repository"` task whose `repository_id` Morpheus did not know — the Git
+integration not added yet, or the wrong id — failed with a bare *500 Looks like the server threw a
+gasket* (Morpheus saves the task without a repository and fails later). The provider now requires
+`repository_id` for a repository source at plan time, and checks before the create or update that
+Morpheus knows the repository, listing the ones it does, or saying to add the Git integration first.
+If the list of repositories cannot be read (a role without access to it), the check is skipped with a
+warning rather than failing the apply. A `repository_id` on another source type has no effect —
+Morpheus ignores it — and is now reported as a warning; such configurations keep applying. The
+attribute's description now says which id it takes: a repository of a Git integration, not the
+integration.
+
 # v2.3.0 Release Notes
 
 ## Support

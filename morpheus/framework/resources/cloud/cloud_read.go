@@ -684,7 +684,29 @@ func getCloudAsState(
 	// write_only_revision is not in the API; carried from prior state.
 	state.WriteOnlyRevision = plan.WriteOnlyRevision
 
+	// The configuration-map strings: Morpheus stores an unset one as "" and
+	// configString maps that to null -- which is right for an attribute the
+	// configuration leaves out, and wrong for one it sets to "" (the plan is
+	// "" and an apply must return it). MORPH-21042.
+	state.ApplianceUrl = emptyAsPlanned(state.ApplianceUrl, plan.ApplianceUrl)
+	state.DataCenterName = emptyAsPlanned(state.DataCenterName, plan.DataCenterName)
+	state.ExternalId = emptyAsPlanned(state.ExternalId, plan.ExternalId)
+	state.ImportExistingVms = emptyAsPlanned(state.ImportExistingVms, plan.ImportExistingVms)
+	state.KeyboardLayout = emptyAsPlanned(state.KeyboardLayout, plan.KeyboardLayout)
+
 	return state, cloud, true, diags
+}
+
+// emptyAsPlanned returns the read value, except that a value the read mapped
+// to null (Morpheus holds "" or nothing) is "" when the plan -- or, on a
+// refresh, the prior state -- carries "": the two are the same thing to
+// Morpheus, and the one the configuration wrote is what state must show.
+func emptyAsPlanned(read, planned types.String) types.String {
+	if read.IsNull() && !planned.IsNull() && !planned.IsUnknown() && planned.ValueString() == "" {
+		return types.StringValue("")
+	}
+
+	return read
 }
 
 func (r *Resource) Read(

@@ -24,7 +24,7 @@ task_shell_script:
     repository_id:
       int64:
         computed_optional_required: computed_optional
-        description: The ID of the git repository integration that holds the script, when source_type is repository.
+        description: The ID of the Git repository that holds the script, when source_type is repository. This is the id of a repository of a Git integration, as listed by GET /api/options/codeRepositories, not the id of the integration itself. On the other source types it is ignored.
     version_ref:
       string:
         computed_optional_required: computed_optional
