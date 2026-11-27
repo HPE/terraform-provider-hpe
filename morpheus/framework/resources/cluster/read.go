@@ -69,6 +69,12 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		return
 	}
 
+	// Managed HVM hosts that left the cluster since the last refresh are
+	// recorded for the next membership change (see settleHVMDepartures).
+	if usesHVMHosts(data) {
+		resp.Diagnostics.Append(noteHVMDepartures(ctx, resp.Private, read.departed)...)
+	}
+
 	// Appliance-side drift detection: compare the current per-host
 	// sshPasswordHash map of the cluster's hosts with the baseline recorded
 	// after the provider last set the password. Any drift is recorded in
@@ -151,6 +157,9 @@ type clusterRead struct {
 	// external Kubernetes cluster it carries the registered credentials, which
 	// Read digests for drift detection and never copies into state.
 	apiConfig map[string]any
+	// departed names the managed HVM hosts a refresh found gone from the
+	// cluster, for Read to record (see noteHVMDepartures).
+	departed []string
 }
 
 // getClusterAsState reads the cluster into state. refresh is true from Read:
@@ -231,8 +240,10 @@ func getClusterAsState(
 	// timeout
 	state.Timeouts = plan.Timeouts
 
-	// remove_unmanaged_nodes is a provider-side setting: carried from the plan.
+	// remove_unmanaged_nodes and evacuate_hosts_on_removal are provider-side
+	// settings: carried from the plan.
 	state.RemoveUnmanagedNodes = plan.RemoveUnmanagedNodes
+	state.EvacuateHostsOnRemoval = plan.EvacuateHostsOnRemoval
 
 	// HKS: the bootstrap settings come from the plan, the workers from Morpheus.
 	configHKS, configDiags := readHKSConfig(ctx, client, id, plan, refresh)
@@ -270,96 +281,7 @@ func getClusterAsState(
 
 		var configHvmVal ConfigHvmValue
 		if importing {
-
-			var computeInterfaceNameVal string
-			if v, ok := cluster.Config["computeInterfaceName"].(string); ok {
-				computeInterfaceNameVal = v
-			}
-
-			var storageInterfaceNameVal string
-			if v, ok := cluster.Config["storageInterfaceName"].(string); ok {
-				storageInterfaceNameVal = v
-			}
-
-			var overlayInterfaceNameVal string
-			if v, ok := cluster.Config["overlayInterfaceName"].(string); ok {
-				overlayInterfaceNameVal = v
-			}
-
-			var computeVlansVal string
-			if v, ok := cluster.Config["computeVlans"].(string); ok {
-				computeVlansVal = v
-			}
-
-			// HVM 2.0 network configuration, echoed back in the config map.
-			var virtSwitchNameVal string
-			if v, ok := cluster.Config["virtSwitchName"].(string); ok {
-				virtSwitchNameVal = v
-			}
-
-			var dns1Val string
-			if v, ok := cluster.Config["dns1"].(string); ok {
-				dns1Val = v
-			}
-
-			var dns2Val string
-			if v, ok := cluster.Config["dns2"].(string); ok {
-				dns2Val = v
-			}
-
-			var dns3Val string
-			if v, ok := cluster.Config["dns3"].(string); ok {
-				dns3Val = v
-			}
-
-			var searchDomainVal string
-			if v, ok := cluster.Config["searchDomain"].(string); ok {
-				searchDomainVal = v
-			}
-
-			var ntp1Val string
-			if v, ok := cluster.Config["ntp1"].(string); ok {
-				ntp1Val = v
-			}
-
-			var ntp2Val string
-			if v, ok := cluster.Config["ntp2"].(string); ok {
-				ntp2Val = v
-			}
-
-			var proxyVal string
-			if v, ok := cluster.Config["proxy"].(string); ok {
-				proxyVal = v
-			}
-
-			var noProxyVal string
-			if v, ok := cluster.Config["noProxy"].(string); ok {
-				noProxyVal = v
-			}
-
-			// read as many values as possible from API
-			configHvmVal, diags = NewConfigHvmValue(ConfigHvmValue{}.AttributeTypes(ctx), map[string]attr.Value{
-				// can't read createUser from config GET
-				"compute_interface_name": convert.StrToType(&computeInterfaceNameVal),
-				"storage_interface_name": convert.StrToType(&storageInterfaceNameVal),
-				"overlay_interface_name": convert.StrToType(&overlayInterfaceNameVal),
-				"compute_vlans":          convert.StrToType(&computeVlansVal),
-				// can't read vcpuPlacementMode from config GET
-				"dynamic_placement": convert.StringToBool(ctx, dynamicPlacementModeVal),
-				"cpu_arch":          convert.StrToType(&cpuArchVal),
-				"cpu_model":         convert.StrToType(&cpuModelVal),
-				"power_policy":      convert.StrToType(&powerPolicyVal),
-				"virt_switch_name":  convert.StrToType(&virtSwitchNameVal),
-				"dns1":              convert.StrToType(&dns1Val),
-				"dns2":              convert.StrToType(&dns2Val),
-				"dns3":              convert.StrToType(&dns3Val),
-				"search_domain":     convert.StrToType(&searchDomainVal),
-				"ntp1":              convert.StrToType(&ntp1Val),
-				"ntp2":              convert.StrToType(&ntp2Val),
-				"proxy":             convert.StrToType(&proxyVal),
-				"no_proxy":          convert.StrToType(&noProxyVal),
-			})
-
+			configHvmVal, diags = importHVMConfig(ctx, cluster.Config)
 		} else {
 			// Normal (non-import) read. Fields that the config GET does not
 			// echo back reliably -- create_user and vcpu_placement_mode are
@@ -367,9 +289,8 @@ func getClusterAsState(
 			// requires_replace so the planned value is authoritative -- are
 			// carried over from plan rather than re-derived from the API map.
 			// Only the import branch above, where there is no prior plan to
-			// trust, sources every field from the config map. Import is
-			// currently unsupported for this resource, so that branch is the
-			// exceptional path.
+			// trust, sources recoverable fields from the config map. Other
+			// creation inputs remain null until explicitly configured.
 			configHvmVal, diags = NewConfigHvmValue(ConfigHvmValue{}.AttributeTypes(ctx), map[string]attr.Value{
 				"create_user":            plan.ConfigHvm.CreateUser,
 				"compute_interface_name": plan.ConfigHvm.ComputeInterfaceName,
@@ -471,9 +392,21 @@ func getClusterAsState(
 	}
 
 	server, serverDiags := buildReadClusterServer(ctx, plan)
+	if importing && clusterTypeCodeFromName == clusterTypeCodeMVM {
+		server, serverDiags = importHVMServer(ctx, client, id)
+	}
 	diags.Append(serverDiags...)
 	if diags.HasError() {
 		return state, read, false, diags
+	}
+
+	// HVM: the hosts come from Morpheus (see hvm_hosts.go).
+	if !server.IsNull() && !importing {
+		server, read.departed, serverDiags = readHVMHostsIntoServer(ctx, client, id, plan, refresh, server)
+		diags.Append(serverDiags...)
+		if diags.HasError() {
+			return state, read, false, diags
+		}
 	}
 
 	state.Server = server
@@ -587,6 +520,7 @@ func buildReadClusterServer(
 			"ssh_password_wo":          plan.Server.SshPasswordWo, // write-only
 			"ssh_password_wo_version":  plan.Server.SshPasswordWoVersion,
 			"ssh_hosts":                plan.Server.SshHosts,
+			"ssh_hosts_all":            types.SetNull(SshHostsAllValue{}.Type(ctx)),
 			"ssh_key_pair_id":          plan.Server.SshKeyPairId,
 			"ssh_username":             plan.Server.SshUsername,
 			"tags":                     plan.Server.Tags,

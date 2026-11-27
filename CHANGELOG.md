@@ -114,6 +114,37 @@ plans a **replacement** of the registration; a credential changed on the applian
 is reported as a warning on the next plan (the provider compares a digest, never the value).
 Destroying the resource only **unregisters** the cluster from the appliance: the Kubernetes cluster
 itself, and the workloads on it, are left running.
+### `hpe_morpheus_cluster`: the hosts of an HVM 2.0 cluster are added and removed in place (MORPH-20612)
+
+Existing HVM 2.0 Manual clusters can also be imported by ID. Import reconstructs the host set and
+recoverable shared bootstrap settings, refusing inconsistent per-host values rather than guessing.
+Passwords are withheld. An unchanged imported configuration can be planned without replacing the cluster.
+Host removal requires unscoped master-tenant System Admin inventory access, complete host and child-VM
+listings, and an unambiguous server identity. It preserves underlying resources explicitly and waits for
+the specific server record to disappear. Removing the entire managed host configuration is rejected.
+`evacuate_hosts_on_removal` (off by default) has a host that still runs virtual machines put into
+maintenance mode, which migrates them, and removed once it is empty.
+On a cluster with SDN enabled, where Morpheus hands each joining and leaving host to the SDN plugin in
+the background, each change is followed through: an added host is waited for until the plugin has
+registered it with the controller (a pre-flight alarm or the timeout fails the apply, the host staying in
+the cluster for recovery with the plugin), a removed host is followed by a quiet period for the plugin's
+offboarding, and membership does not change while a plugin operation is in progress or a member is not
+registered.
+Failed provisioning diagnostics point to authenticated appliance history rather than exposing script
+output that could contain credentials. A new guide, *HVM 2.0 Clusters: Create, Adopt and Manage Hosts*, covers
+host preparation, the add/remove sequence, adoption, clusters with SDN and the refusal messages.
+
+`server.ssh_hosts`, which used to be fixed when the cluster was created — any change replaced the
+cluster — is now the set of hypervisors Terraform manages, changed **in place**: a new entry converts
+that existing machine into a hypervisor of the cluster through the cluster's Add Worker API, with the
+cluster's SSH settings, service plan and `config_hvm`; a removed entry removes the host from the cluster
+and from Morpheus, keeping the machine; a changed `name` renames the host; a host removed outside
+Terraform is added back. A host that still runs virtual machines is not removed. `ssh_hosts` is the set
+Terraform manages: a host added outside Terraform is left in place, listed in the new computed
+`server.ssh_hosts_all` and named by a warning on every plan; `remove_unmanaged_nodes` makes the
+configured set the whole membership, as it does for HKS workers, with the same refusal of an apply that
+would both add and remove hosts. `hpe_morpheus_host`'s hint for the `mvm` type points here. Other
+cluster types keep the previous behaviour: a change to `ssh_hosts` replaces the cluster.
 
 ### `hpe_morpheus_cluster`: HPE Kubernetes Service clusters on existing machines (MORPH-21288)
 

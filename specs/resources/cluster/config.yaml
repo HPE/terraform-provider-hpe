@@ -236,29 +236,75 @@ cluster:
                 description: >-
                   Every worker the appliance reports in the cluster, by IP address, whether or not it is in
                   `worker_hosts`. Read from the appliance on every refresh and after every apply.
+    # Every host of an HVM 2.0 cluster as the appliance reports it; the
+    # counterpart of config_hks.manual.worker_hosts_all.
+    ssh_hosts_all:
+      set_nested:
+        computed_optional_required: computed
+        description: >-
+          Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it
+          is in `ssh_hosts`. Read from the appliance on every refresh and after every apply; unset for
+          other cluster types.
+        nested_object:
+          attributes:
+          - name: ip
+            string:
+              computed_optional_required: computed
+              description: Host IP
+          - name: name
+            string:
+              computed_optional_required: computed
+              description: Host Name
     # Membership of the cluster types this resource manages the members of
-    # (HKS clusters on Manual layouts today): what happens to a node that is
-    # in the cluster on the appliance but not in the configuration.
+    # (HKS clusters on Manual layouts, HVM 2.0 clusters): what happens to a
+    # node that is in the cluster on the appliance but not in the configuration.
     remove_unmanaged_nodes:
       bool:
         computed_optional_required: computed_optional
         default:
           static: false
         description: >-
-          Whether a node that is in the cluster on the appliance but not in the configuration is removed
-          on apply. Off by default: such a node is left in place, listed in
-          `config_hks.manual.worker_hosts_all`, and named by a warning on every plan while it is there.
+          Whether a node that joined the cluster outside Terraform, after it was created or imported, is
+          removed on apply. Off by default: such a node is left in place, listed in
+          `config_hks.manual.worker_hosts_all` or `server.ssh_hosts_all`, and named by a warning on every plan
+          while it is there. (Import records every node present as configured; this setting is about nodes
+          that join afterwards.)
           On, the configured set is the whole membership, and the node is drained and removed from the
           cluster on the next apply; an apply that would both add and remove workers is then refused,
           because a configured host reporting a different address would look like one of each, so add
           first and remove in a later apply. Applies to the cluster types whose members this resource
-          manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`).
+          manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`) and HVM 2.0 clusters
+          (`server.ssh_hosts`, listed in `server.ssh_hosts_all`).
+    # Removing an HVM 2.0 host that still runs virtual machines: refused by
+    # default; with this set the host is put into maintenance mode, which
+    # migrates its virtual machines, and removed once it is empty.
+    evacuate_hosts_on_removal:
+      bool:
+        computed_optional_required: computed_optional
+        default:
+          static: false
+        description: >-
+          Whether a host of an HVM 2.0 cluster that still runs virtual machines is evacuated before it is
+          removed. Off by default: such a host is not removed and the apply fails. On, the host is put into
+          maintenance mode, which migrates its virtual machines (powered-off ones included) to the cluster's
+          other hosts, and it is removed once it is empty and Morpheus has recorded it in maintenance, within
+          30 minutes. Morpheus refuses maintenance mode for a host with a pinned virtual machine, for virtual
+          machines on local storage that are not shut down, or when the other hosts lack the capacity, and it
+          can give up after accepting the request, leaving maintenance mode again; either is reported with
+          Morpheus's message and nothing is removed. A host that is not empty when the wait ends is reported
+          with the state Morpheus shows for it; migrations already made stand. HKS workers are drained by
+          Morpheus's own worker removal and are not affected.
     # The API reads lvmEnabled as the on/off string and the spec says so; the
     # attribute stays a bool, as it has always been, and the mapping sends the string.
     lvm_enabled:
       bool:
-        computed_optional_required: optional
-        description: Whether to put the cluster hosts' data volume on LVM.
+        computed_optional_required: computed_optional
+        default:
+          static: false
+        description: >-
+          Whether to put the cluster hosts' data volume on LVM. Off by default, which is also what the API
+          does when the setting is not sent; an imported cluster records it as off when it is not on. Unset
+          and off are the same setting: a change between them does not replace the cluster.
     software_raid_enabled:
       bool:
         computed_optional_required: optional
@@ -424,7 +470,9 @@ cluster:
     - template-config: config
     - template-config_external_kubernetes: config_external_kubernetes
     - template-config_hks: config_hks
+    - template-ssh_hosts_all: server.ssh_hosts_all
     - template-remove_unmanaged_nodes: remove_unmanaged_nodes
+    - template-evacuate_hosts_on_removal: evacuate_hosts_on_removal
     - template-lvm_enabled: server.lvm_enabled # replaces the spec's on/off string with the bool
     - template-software_raid_enabled: server.software_raid_enabled
     - template-create_user: config_hvm.create_user
@@ -544,6 +592,11 @@ cluster:
     - server.ssh_worker_hosts # HKS hosts are config_hks.manual.worker_hosts
     - server.service_plan_options # don't support setting service plan options for now.
     - config_hvm.dynamic_placement_mode # replaced with template dynamic_placement (bool)
+    # Fields of the add-host request the API also binds, which the cluster does
+    # not need: the host's cloud is the cluster's (cloud_id), and a per-host
+    # description has no place on the cluster's shared server settings.
+    - server.cloud
+    - server.description
   overrides:
     id:
       computed_optional_required: computed
@@ -577,7 +630,11 @@ cluster:
     # Server config blocks
     server:
       description: Configuration options for the cluster's workers.
-      requires_replace: true
+      # Any change replaces the cluster except ssh_hosts (reconciled in place on
+      # an HVM cluster, by its own plan modifier) and the computed ssh_hosts_all.
+      plan_modifiers:
+      - custom:
+          schema_definition: serverRequiresReplace()
     server.name:
       computed_optional_required: optional
       requires_replace: true
@@ -586,7 +643,24 @@ cluster:
       requires_replace: true
     server.ssh_hosts:
       computed_optional_required: optional
-      requires_replace: true
+      description: >-
+        The existing hosts to add to the cluster, by IP address and name, reached with `ssh_username` and
+        `ssh_password_wo` or `ssh_key_pair_id`. On an HVM 2.0 cluster (`config_hvm`) this is the set of
+        hypervisors Terraform manages and changes apply in place: a host added here is added to the cluster;
+        a host removed from here is removed from the cluster, the machine kept; a host that disappears from
+        the cluster is re-added; a host still running virtual machines is not removed. A host added to the
+        cluster outside Terraform is left alone and reported in `ssh_hosts_all` unless `remove_unmanaged_nodes`
+        is set. Import records every host of the cluster here, so a configuration that then lists fewer hosts
+        removes the others on its first apply, as any shortening of this list does; reach a no-change plan
+        after import before changing the list. On an SDN-enabled cluster each change is followed through: an added
+        host is waited for until the SDN plugin has registered it with the controller, and a removed host is
+        followed by a quiet period for the plugin to uninstall its dataplane (a removal offboards the host from
+        SDN and reverts its boot configuration). Membership does not change while a plugin operation is in
+        progress or a member is not registered: recover the host with the SDN plugin first. On other cluster
+        types a change replaces the cluster.
+      plan_modifiers:
+      - custom:
+          schema_definition: hvmHostsRequiresReplace()
     server.ssh_hosts.ip:
       computed_optional_required: required
     server.ssh_hosts.name:
@@ -613,8 +687,13 @@ cluster:
     server.network_interfaces:
       computed_optional_required: optional
     server.lvm_enabled:
-      computed_optional_required: optional
-      requires_replace: true
+      computed_optional_required: computed_optional
+      # Off and unset are the same setting (the API reads "on" only), so a state
+      # recorded before the default existed, or by an import, does not replace the
+      # cluster against a configuration that omits it or says false.
+      plan_modifiers:
+      - custom:
+          schema_definition: lvmEnabledRequiresReplace()
     server.data_device:
       computed_optional_required: optional
       requires_replace: true

@@ -1151,12 +1151,7 @@ func hksWorkerReady(worker *hksWorker) error {
 
 	status := *worker.Status
 	if slices.Contains(hksWorkerFailedStatuses, status) {
-		message := ""
-		if worker.StatusMessage.Get() != nil {
-			message = ": " + *worker.StatusMessage.Get()
-		}
-
-		return backoff.Permanent(fmt.Errorf("reached status %s%s", status, message))
+		return backoff.Permanent(fmt.Errorf("reached status %s; inspect the worker's provisioning history in Morpheus", status))
 	}
 	if !slices.Contains(hksWorkerReadyStatuses, status) {
 		return fmt.Errorf("not ready (status %s)", status)
@@ -1454,19 +1449,21 @@ func addHKSWorkers(
 
 		result, hresp, err := client.ClustersAPI.AddClusterWorker(ctx, clusterID).AddClusterWorkerRequest(request).Execute()
 		if err := errfmt.CheckResponse(err, hresp); err != nil {
-			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: add worker %s: %s", clusterID, host, err))
+			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: add worker %s failed. Inspect the appliance request history; "+
+				"response text is withheld because it may echo SSH credentials.", clusterID, host))
 
 			return diags
 		}
-		if result != nil && result.Success != nil && !*result.Success {
-			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: add worker %s: %s",
-				clusterID, host, errfmt.RefusalMessage(result.AdditionalProperties)))
+		if result == nil || (result.Success != nil && !*result.Success) {
+			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: worker add was refused or returned an empty response. "+
+				"Inspect the appliance request history; response text may contain credentials.", clusterID))
 
 			return diags
 		}
 
 		if err := waitForHKSWorker(ctx, client, clusterID, address, true, hksWorkerAddTimeout); err != nil {
-			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: add worker %s: %s", clusterID, host, err))
+			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: add worker %s: %s%s", clusterID, host, err,
+				clusterFailureDetail(ctx, client, clusterID, name)))
 
 			return diags
 		}

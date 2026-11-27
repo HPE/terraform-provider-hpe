@@ -47,9 +47,28 @@ func (r *Resource) ImportState(ctx context.Context, req resource.ImportStateRequ
 		clusterType = result.Cluster.Type.Get()
 	}
 
-	if clusterType == nil || clusterType.Name == nil ||
-		clusterTypeCodeForName(*clusterType.Name) != clusterTypeCodeExternalKubernetes {
-		resp.Diagnostics.AddError("Unsupported cluster import", "Only external Kubernetes registrations support import.")
+	if clusterType == nil || clusterType.Name == nil {
+		resp.Diagnostics.AddError("Unsupported cluster import", "The appliance did not identify the cluster type.")
+
+		return
+	}
+	switch clusterTypeCodeForName(*clusterType.Name) {
+	case clusterTypeCodeExternalKubernetes:
+	case clusterTypeCodeMVM:
+		if result.Cluster.Layout == nil || result.Cluster.Layout.Id == nil {
+			resp.Diagnostics.AddError("Unsupported cluster import", "The HVM cluster has no identifiable layout.")
+
+			return
+		}
+		eligible, err := hvmScalingLayout(ctx, client, *result.Cluster.Layout.Id)
+		if err != nil || !eligible {
+			resp.Diagnostics.AddError("Unsupported cluster import", "HVM import requires a verified HVM 2.0 Manual layout.")
+
+			return
+		}
+	default:
+		resp.Diagnostics.AddError("Unsupported cluster import",
+			"Only HVM 2.0 clusters and external Kubernetes registrations support import.")
 
 		return
 	}

@@ -393,9 +393,10 @@ resource unregisters the cluster from Morpheus and leaves it running. (see [belo
 - `config_hks` (Attributes) Configuration for an HPE Kubernetes Service (HKS) cluster. Set exactly one node source block (currently manual). Node counts, HA mode, and which options apply are read from the layout selected with layout_id. Mutually exclusive with config and config_hvm. Changing manual.worker_hosts adds or removes workers in place; any other change — the masters, the CIDRs, the load balancer, the other settings — destroys and recreates the cluster. (see [below for nested schema](#nestedatt--config_hks))
 - `config_hvm` (Attributes) Configuration for HVM cluster servers (see [below for nested schema](#nestedatt--config_hvm))
 - `description` (String) Description of the cluster to be created
+- `evacuate_hosts_on_removal` (Boolean) Whether a host of an HVM 2.0 cluster that still runs virtual machines is evacuated before it is removed. Off by default: such a host is not removed and the apply fails. On, the host is put into maintenance mode, which migrates its virtual machines (powered-off ones included) to the cluster's other hosts, and it is removed once it is empty and Morpheus has recorded it in maintenance, within 30 minutes. Morpheus refuses maintenance mode for a host with a pinned virtual machine, for virtual machines on local storage that are not shut down, or when the other hosts lack the capacity, and it can give up after accepting the request, leaving maintenance mode again; either is reported with Morpheus's message and nothing is removed. A host that is not empty when the wait ends is reported with the state Morpheus shows for it; migrations already made stand. HKS workers are drained by Morpheus's own worker removal and are not affected.
 - `host_profile_id` (Number) ID of the host profile to attach to the cluster's hosts. Applied via the dedicated cluster host-profile attach/detach endpoints, not the cluster create body.
 - `labels` (Set of String) Array of strings (keywords).
-- `remove_unmanaged_nodes` (Boolean) Whether a node that is in the cluster on the appliance but not in the configuration is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all`, and named by a warning on every plan while it is there. On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`).
+- `remove_unmanaged_nodes` (Boolean) Whether a node that joined the cluster outside Terraform, after it was created or imported, is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all` or `server.ssh_hosts_all`, and named by a warning on every plan while it is there. (Import records every node present as configured; this setting is about nodes that join afterwards.) On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`) and HVM 2.0 clusters (`server.ssh_hosts`, listed in `server.ssh_hosts_all`).
 - `timeouts` (Attributes) (see [below for nested schema](#nestedatt--timeouts))
 - `workflow_id` (Number) Optional Workflow Id desired to be run
 
@@ -415,7 +416,7 @@ Optional:
 
 - `data_device` (String)
 - `hostname` (String) Hostname for server host
-- `lvm_enabled` (Boolean) Whether to put the cluster hosts' data volume on LVM.
+- `lvm_enabled` (Boolean) Whether to put the cluster hosts' data volume on LVM. Off by default, which is also what the API does when the setting is not sent; an imported cluster records it as off when it is not on. Unset and off are the same setting: a change between them does not replace the cluster.
 - `management_net_interface` (String) The primary management interface name to establish a management bridge (i.e. eth0,ens192,bond0,etc)
 - `name` (String) Name to be used for host(s) created in the cluster
 - `network_domain` (String) Network domain
@@ -427,7 +428,7 @@ It should be passed as an array of Objects with the following attributes (see [b
 - `security_groups` (Set of String) Key for security group configuration.
 - `service_plan_id` (Number) ID of the cluster server service plan.
 - `software_raid_enabled` (Boolean) Whether to enable software RAID on the cluster hosts. Used by HKS clusters on Manual layouts.
-- `ssh_hosts` (Attributes Set) Array of Host IPs and Names. This is used in conjunction with sshUsername and sshPassword/sshKeyPair to add existing hosts such as with HPE VM clusters. (see [below for nested schema](#nestedatt--server--ssh_hosts))
+- `ssh_hosts` (Attributes Set) The existing hosts to add to the cluster, by IP address and name, reached with `ssh_username` and `ssh_password_wo` or `ssh_key_pair_id`. On an HVM 2.0 cluster (`config_hvm`) this is the set of hypervisors Terraform manages and changes apply in place: a host added here is added to the cluster; a host removed from here is removed from the cluster, the machine kept; a host that disappears from the cluster is re-added; a host still running virtual machines is not removed. A host added to the cluster outside Terraform is left alone and reported in `ssh_hosts_all` unless `remove_unmanaged_nodes` is set. Import records every host of the cluster here, so a configuration that then lists fewer hosts removes the others on its first apply, as any shortening of this list does; reach a no-change plan after import before changing the list. On an SDN-enabled cluster each change is followed through: an added host is waited for until the SDN plugin has registered it with the controller, and a removed host is followed by a quiet period for the plugin to uninstall its dataplane (a removal offboards the host from SDN and reverts its boot configuration). Membership does not change while a plugin operation is in progress or a member is not registered: recover the host with the SDN plugin first. On other cluster types a change replaces the cluster. (see [below for nested schema](#nestedatt--server--ssh_hosts))
 - `ssh_key_pair_id` (Number) SSH Key Pair ID.
 - `ssh_password_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) SSH password (Write Only)
 - `ssh_password_wo_version` (Number, Deprecated) Deprecated. Changes to server.ssh_password_wo are detected automatically; this attribute is
@@ -439,6 +440,10 @@ after the cluster is created, so a change replaces the cluster.
 - `user_group_id` (Number) User Group ID for server host
 - `visibility` (String) Visibility for server host
 - `volumes` (Attributes Set) The (optional) volumes parameter is for LV configuration, can create additional LVs at provision It should be passed as an array of Objects (see [below for nested schema](#nestedatt--server--volumes))
+
+Read-Only:
+
+- `ssh_hosts_all` (Attributes Set) Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`. Read from the appliance on every refresh and after every apply; unset for other cluster types. (see [below for nested schema](#nestedatt--server--ssh_hosts_all))
 
 <a id="nestedatt--server--network_interfaces"></a>
 ### Nested Schema for `server.network_interfaces`
@@ -488,6 +493,15 @@ Default is from the service plan
 Read-Only:
 
 - `id` (Number) The id for the LV configuration being created
+
+
+<a id="nestedatt--server--ssh_hosts_all"></a>
+### Nested Schema for `server.ssh_hosts_all`
+
+Read-Only:
+
+- `ip` (String) Host IP
+- `name` (String) Host Name
 
 
 
@@ -627,11 +641,95 @@ drained. Add first and remove in a later apply.
 
 ## Scaling HVM 2.0 clusters
 
-~> The set of cluster hosts is fixed at create time by `server.ssh_hosts`. Changing `server.ssh_hosts` (for example, to add or remove a host) forces the cluster to be **replaced** rather than scaled in place; the provider does not support adding or removing hosts on an existing cluster. Plan host changes accordingly, since a replacement destroys and recreates the cluster.
+The [HVM 2.0 Clusters: Create, Adopt and Manage Hosts](../guides/hvm_cluster_hosts.md) guide walks through
+preparing a host, the add/remove sequence, adopting an existing cluster, clusters with SDN and the
+messages a refused plan or apply shows.
+
+-> Hosts of an HVM 2.0 cluster can be added and removed **in place** by changing `server.ssh_hosts`. Hosts
+are matched by IP address: a new entry joins a prepared HVM hypervisor to the cluster, with the
+cluster's SSH settings, service plan and `config_hvm` (the machine must already carry the cluster's
+`virt_switch_name`, as the first hosts did); a removed entry removes the host from the cluster and from
+Morpheus, and the machine itself is kept; a changed `name` renames the host; a host removed outside
+Terraform shows as drift on the next plan and is added back. A host that still runs virtual machines is
+**not removed** by default — migrate them off first, including powered-off guests — or set
+`evacuate_hosts_on_removal = true` to have the host put into maintenance mode, which migrates its
+guests to the cluster's other hosts, and removed once it is empty and recorded in maintenance (Morpheus
+refuses maintenance mode for a pinned guest, for local-storage guests that are not shut down or for lack
+of capacity, and can give up after accepting it; either is reported and the host kept). Any other
+`server` change replaces the cluster, as before.
+
+### Clusters with SDN
+
+On a cluster whose SDN (the HPE Morpheus SDN plugin's Juniper CN2 controller) is enabled, Morpheus hands
+every host that joins to the plugin to onboard — install the dataplane and register the host with the
+controller — and every host that leaves to the plugin to offboard. Both run in the background: a host is
+reported `provisioned` before its onboarding has finished, and its record is gone before its offboarding
+has. The resource follows each change through, one host at a time:
+
+- An **added** host is waited for until the plugin has registered it with the controller (its VTEP
+  address and installed-controller stamps are recorded), up to 20 minutes. If the plugin raises its
+  dataplane pre-flight alarm for the host, the apply fails at once; if the registration never appears, it
+  fails at the timeout. Either way the host **is** in the cluster — recover it with the SDN plugin, then
+  apply again: the retried apply only waits for the recovered host.
+- A **removed** host is offboarded by the plugin: its dataplane is uninstalled and its boot configuration
+  reverted, after the record is gone. The apply waits a two-minute quiet period for that before the next
+  change. Re-adding the same machine later reinstalls its dataplane.
+- Membership **does not change** while the plugin has an operation in progress on the cluster, while any
+  member is not fully registered (an onboarding still running, or one that failed), or while SDN state
+  remains on a cluster whose SDN is not enabled. The plan or apply says which host or operation; wait, or
+  recover the host with the SDN plugin, and plan again. Import, refresh and unchanged plans are unaffected.
+
+Do not clear a host's SDN metadata by hand to get past a refusal: the metadata is how the resource knows
+the plugin finished.
+
+~> Host removal requires a master-tenant user assigned only the built-in **System Admin** role with full
+inventory permissions. Scoped inventories cannot prove a host is empty. Incomplete listings, ambiguous
+addresses and unknown layout eligibility block the operation. Resource and volume preservation is explicit;
+force deletion is never used. Changes that resolve to the same server ID under different IPs are refused
+rather than deleting a still-desired host.
+
+Removing `server.ssh_hosts` from the configuration of a cluster whose hosts are managed in place is
+rejected: an empty membership would be read as removing every host. Remove individual entries instead. To
+stop managing the cluster without deleting it, explicitly remove it from Terraform state. Replacing the
+`config_hvm` block with the generic `config` block is an in-place update of the record that ends in-place
+host management: the hosts stay as they are, and a later change to `server.ssh_hosts` replaces the cluster
+as it does for any other cluster type. On an HVM cluster whose layout predates in-place management (before
+HVM 2.0), a change to `server.ssh_hosts` replaces the cluster, as it always did. Keep
+`lifecycle { prevent_destroy = true }` for existing clusters until you have reviewed a plan and
+deliberately intend a cluster deletion.
+
+`ssh_hosts` is the set of hosts Terraform manages, not necessarily every host in the cluster. A host added
+outside Terraform is **left in place** by default: it is not in `ssh_hosts`, it appears in the computed
+`ssh_hosts_all`, and every plan names it in a warning while it is there. To manage it, add its address and
+name to `ssh_hosts`. To have Terraform remove such hosts instead, set `remove_unmanaged_nodes = true`: the
+configured set is then the whole membership, a refresh records the extra host in `ssh_hosts`, the plan
+shows its removal, and the next apply removes it. With that setting, an apply that would both add and
+remove hosts is refused, for the same reason as for HKS workers: a configured host that Morpheus reports
+under a different address looks like one of each. Add first and remove in a later apply.
 
 ## Import
 
-External Kubernetes registrations can be imported by their numeric cluster ID. Other cluster types do not support import.
+External Kubernetes registrations and HVM 2.0 Manual clusters can be imported by their numeric cluster ID.
+Other cluster types do not support import.
+
+### HVM 2.0
+
+```shell
+terraform import hpe_morpheus_cluster.hvm 4
+```
+
+Import reconstructs `config_hvm`, `server.ssh_hosts`, and the recoverable shared bootstrap settings from
+all member hosts. It rejects conflicting per-host settings instead of choosing one host arbitrarily.
+Passwords are never imported. Supply the existing `server.ssh_password_wo` when adding a password-authenticated
+host; the write-only import sentinel preserves its initial adoption behaviour.
+
+Start with configuration matching `terraform state show`, and obtain an empty plan before changing membership.
+Unrecoverable creation inputs (such as the original volume request and per-host naming template) remain null:
+do not invent values for them. Explicitly adding or changing an immutable bootstrap setting still follows its
+replacement rule; import does not disable replacement rules for genuine configuration changes. Protect the
+cluster with `prevent_destroy` while adopting it.
+
+### External Kubernetes
 
 ```shell
 terraform import hpe_morpheus_cluster.external 5

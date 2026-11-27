@@ -1,0 +1,270 @@
+{
+  "layout": {
+    "id": 100,
+    "name": "HVM 2.0 Cluster on HVM/Ubuntu 26.04",
+    "code": "mvm-2.0-virtswitch-ubuntu-26.04-morpheus-amd64",
+    "clusterVersion": "2.0",
+    "computeVersion": "26.04",
+    "description": "provision a MVM 2.0 VirtSwitch cluster on Ubuntu 26.04 in manual",
+    "groupType": {
+      "id": 4,
+      "code": "mvm-cluster",
+      "name": "HVM"
+    },
+    "provisionType": {
+      "id": 6,
+      "name": "Manual",
+      "code": "manual"
+    },
+    "offlineSupported": false,
+    "hasAutoScale": false,
+    "computeServers": [
+      {
+        "id": 272,
+        "nodeCount": 1,
+        "minNodeCount": 1,
+        "dynamicCount": true,
+        "nodeType": "worker",
+        "priorityOrder": 0,
+        "computeServerType": {
+          "id": 18,
+          "code": "mvmHost",
+          "name": "HVM Hypervisor",
+          "nodeType": null
+        }
+      }
+    ],
+    "optionTypes": [
+      {
+        "id": 1398,
+        "name": "sshHosts",
+        "code": "computeTypeLayout.manual.sshHosts",
+        "fieldName": "sshHosts",
+        "fieldContext": null,
+        "fieldClass": "ssh-hosts",
+        "type": "text",
+        "required": true
+      },
+      {
+        "id": 1401,
+        "name": "sshPort",
+        "code": "computeTypeLayout.manual.sshPort",
+        "fieldName": "sshPort",
+        "fieldContext": "domain",
+        "fieldClass": null,
+        "type": "number",
+        "required": true
+      },
+      {
+        "id": 1402,
+        "name": "sshUsername",
+        "code": "computeTypeLayout.manual.sshUsername",
+        "fieldName": "sshUsername",
+        "fieldContext": "domain",
+        "fieldClass": null,
+        "type": "text",
+        "required": true
+      },
+      {
+        "id": 1403,
+        "name": "sshPassword",
+        "code": "computeTypeLayout.manual.sshPassword",
+        "fieldName": "sshPassword",
+        "fieldContext": "domain",
+        "fieldClass": null,
+        "type": "password",
+        "required": true
+      },
+      {
+        "id": 1404,
+        "name": "provisionKey",
+        "code": "computeTypeLayout.manual.provisionKey",
+        "fieldName": "provisionKey",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 481,
+        "name": "dns1",
+        "code": "computeTypeLayout.mvm.dns1",
+        "fieldName": "dns1",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 482,
+        "name": "dns2",
+        "code": "computeTypeLayout.mvm.dns2",
+        "fieldName": "dns2",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 483,
+        "name": "dns3",
+        "code": "computeTypeLayout.mvm.dns3",
+        "fieldName": "dns3",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 484,
+        "name": "searchDomain",
+        "code": "computeTypeLayout.mvm.searchDomain",
+        "fieldName": "searchDomain",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 485,
+        "name": "ntp1",
+        "code": "computeTypeLayout.mvm.ntp1",
+        "fieldName": "ntp1",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 486,
+        "name": "ntp2",
+        "code": "computeTypeLayout.mvm.ntp2",
+        "fieldName": "ntp2",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 487,
+        "name": "proxy",
+        "code": "computeTypeLayout.mvm.proxy",
+        "fieldName": "proxy",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 488,
+        "name": "noProxy",
+        "code": "computeTypeLayout.mvm.noProxy",
+        "fieldName": "noProxy",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": 1408,
+        "name": "cpuArch",
+        "code": "computeTypeLayout.manual.cpuArch",
+        "fieldName": "cpuArch",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 1409,
+        "name": "cpuModel",
+        "code": "computeTypeLayout.manual.cpuModel",
+        "fieldName": "cpuModel",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 1410,
+        "name": "dynamicPlacementMode",
+        "code": "computeTypeLayout.manual.dynamicPlacementMode",
+        "fieldName": "dynamicPlacementMode",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 1415,
+        "name": "DRS Aggressiveness",
+        "code": "computeTypeLayout.manual.drsAggressiveness",
+        "fieldName": "drsAggressiveness",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 1411,
+        "name": "vcpuPlacementMode",
+        "code": "computeTypeLayout.manual.vcpuPlacementMode",
+        "fieldName": "cpuPlacementMode",
+        "fieldContext": "domain",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 1414,
+        "name": "Power Policy",
+        "code": "computeTypeLayout.manual.powerPolicy",
+        "fieldName": "powerPolicy",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 1412,
+        "name": "witnessWorker",
+        "code": "computeTypeLayout.manual.witness",
+        "fieldName": "witness.id",
+        "fieldContext": "domain",
+        "fieldClass": null,
+        "type": "select",
+        "required": false
+      },
+      {
+        "id": 476,
+        "name": "Bypass Proxy for Appliance URL",
+        "code": "computeTypeLayout.manual.bypass.proxy.appliance",
+        "fieldName": "applianceUrlProxyBypass",
+        "fieldContext": "serverGroup",
+        "fieldClass": null,
+        "type": "checkbox",
+        "required": false
+      },
+      {
+        "id": 479,
+        "name": "migrationConcurrencyLimit",
+        "code": "computeTypeLayout.mvm.migrationConcurrencyLimit",
+        "fieldName": "migrationConcurrencyLimit",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "number",
+        "required": false
+      },
+      {
+        "id": 480,
+        "name": "migrationConcurrencyAutoMode",
+        "code": "computeTypeLayout.mvm.migrationConcurrencyAutoMode",
+        "fieldName": "migrationConcurrencyAutoMode",
+        "fieldContext": "config",
+        "fieldClass": null,
+        "type": "checkbox",
+        "required": false
+      }
+    ]
+  }
+}

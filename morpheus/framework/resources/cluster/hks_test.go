@@ -328,9 +328,10 @@ func TestUnitTerraformHKSWorkerChanges(t *testing.T) {
 				Check:            appliance.expectWorkers("192.0.2.21,192.0.2.24,192.0.2.25,192.0.2.23"),
 			},
 			{
+				// The appliance's own reason, from the cluster's history, comes with it.
 				PreConfig:   func() { appliance.failHost = "192.0.2.26" },
 				Config:      hksConfig(url, hksSingle, "hks", "test", "192.0.2.21,192.0.2.23,192.0.2.24,192.0.2.25,192.0.2.26"),
-				ExpectError: regexp.MustCompile(`reached status failed`),
+				ExpectError: regexp.MustCompile(`(?s)reached status failed.*failed\s+history entry`),
 			},
 			{
 				// Morpheus still lists the failed worker at that address: the
@@ -951,10 +952,20 @@ type fakeAppliance struct {
 	readOnly           bool // fail on any write: the plan must be rejected first
 	createWithoutNodes bool
 	failHost           string
+	// postProvisionFailHost is a host whose add fails after provisioning,
+	// in Morpheus's post-provision steps: the host keeps the status
+	// provisioned, the cluster history records the failure, and no SDN
+	// onboarding is ever started for it.
+	postProvisionFailHost string
+	// postProvisionPolls is how many history reads a host's post-provision
+	// process stays running before it completes (or fails).
+	postProvisionPolls int
+	historyReads       int
 
-	mu      sync.Mutex
-	cluster map[string]any
-	workers []map[string]any
+	mu                sync.Mutex
+	cluster           map[string]any
+	hvmServerSettings map[string]any
+	workers           []map[string]any
 	// drainOnly is how many worker removals the appliance accepts and
 	// drains without removing the worker, as Morpheus does when it has no
 	// node name recorded for the server yet; deleteCalls counts them all.
@@ -977,9 +988,57 @@ type fakeAppliance struct {
 	workerListOutcomes []string
 	deleteCalls        int
 	nextServerID       int
-	added              []map[string]any
-	removed            []string
-	clusterReads       int
+	// vmsOnHost names the virtual machines running on an HVM host, by the
+	// host's address; a host with any is refused removal unless it is
+	// evacuated: maintenance mode moves them off after maintenancePolls
+	// reads of the host's guests (never when maintenanceStalls), or is
+	// refused with maintenanceRefusal as Morpheus refuses it for a pinned
+	// guest. maintenanceCalls counts the requests.
+	vmsOnHost        map[string][]string
+	maintenancePolls int
+	// maintenanceStalls keeps the job running without moving a guest;
+	// maintenanceNeverStarts leaves the request queued, the host untouched.
+	maintenanceStalls      bool
+	maintenanceNeverStarts bool
+	maintenanceRefusal     string
+	// maintenanceGivesUp makes Morpheus end maintenance mode after
+	// maintenancePolls reads without moving the guests, as it does when its
+	// background work fails: maintenance mode off, status provisioned, and
+	// this as the status message.
+	maintenanceGivesUp string
+	maintenanceCalls   int
+	maintenanceReads   map[string]int
+	// deleteAwaitsApproval makes host removals answer as a delete-approval
+	// policy does: success, "Pending Delete Approval", host kept.
+	deleteAwaitsApproval bool
+	// hvmLayoutVersion, when set, is served as the HVM layout's clusterVersion
+	// instead of the fixture's 2.0.
+	hvmLayoutVersion string
+	// sdn makes the HVM cluster SDN-enabled, with network server 7 as its
+	// controller. The hosts created with the cluster are registered with it.
+	// A host added later is registered once its record has been read
+	// sdnOnboardReads times, as the SDN plugin finishes onboarding it in the
+	// background; never when sdnOnboardFails. With sdnPreflightAlarm the
+	// plugin instead raises its pre-flight alarm for the host.
+	sdn               bool
+	sdnOnboardReads   int
+	sdnOnboardFails   bool
+	sdnPreflightAlarm bool
+	sdnReads          map[string]int
+	sdnRegistered     map[string]bool
+	alarms            []map[string]any
+	alarmQueries      int
+	// history is what GET /api/clusters/42/history answers: a failed
+	// "server provision" process is recorded for a node that fails to add.
+	history []map[string]any
+	added   []map[string]any
+	addedAt []time.Time // when each add arrived
+	// removedAt is when the last host deletion arrived; droppedAt when a
+	// worker was last dropped out of band, and listedAfterDrop when the
+	// inventory was first read after that (the refresh that notices it).
+	removedAt, droppedAt, listedAfterDrop time.Time
+	removed                               []string
+	clusterReads                          int
 }
 
 func newFakeAppliance(t *testing.T, layout hksLayoutCase) *fakeAppliance {
@@ -1003,13 +1062,52 @@ func (f *fakeAppliance) serveHTTP(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	switch {
+	case req.URL.Path == "/api/whoami" && req.Method == http.MethodGet:
+		_, _ = w.Write([]byte(`{"isMasterAccount":true,"user":{"roles":[{"authority":"System Admin"}]},
+		"permissions":[{"code":"admin-accounts","access":"full"},{"code":"admin-servers","access":"full"},
+		{"code":"ComputeSite","access":"full"},{"code":"ComputeZone","access":"full"}]}`))
+	case req.URL.Path == "/api/servers" && req.Method == http.MethodGet:
+		if !f.droppedAt.IsZero() && f.listedAfterDrop.IsZero() {
+			f.listedAfterDrop = time.Now()
+		}
+		f.serveHostList(w, req)
+	case strings.HasPrefix(req.URL.Path, "/api/servers/") && f.hvm &&
+		(req.Method == http.MethodDelete || req.Method == http.MethodPut):
+		f.serveHost(w, req)
 	case strings.HasPrefix(req.URL.Path, "/api/servers/") && req.Method == http.MethodGet:
+		if f.hvm {
+			for _, host := range f.workers {
+				if fmt.Sprint(host["id"]) == strings.TrimPrefix(req.URL.Path, "/api/servers/") {
+					server := map[string]any{}
+					for key, value := range f.hvmServerSettings {
+						server[key] = value
+					}
+					for key, value := range host {
+						if !strings.HasPrefix(key, "_") {
+							server[key] = value
+						}
+					}
+					f.stampSDN(server)
+					_ = json.NewEncoder(w).Encode(map[string]any{"server": server})
+
+					return
+				}
+			}
+			w.WriteHeader(http.StatusNotFound)
+
+			return
+		}
 		// No SSH password hash is exposed by this fake appliance.
 		_, _ = w.Write([]byte(`{"server":{}}`))
+	case req.URL.Path == "/api/health/alarms" && req.Method == http.MethodGet:
+		f.alarmQueries++
+		_ = json.NewEncoder(w).Encode(map[string]any{"alarms": f.alarms, "meta": map[string]any{"total": len(f.alarms)}})
 	case req.URL.Path == "/api/service-plans/1" && req.Method == http.MethodGet:
 		_, _ = w.Write([]byte(`{"servicePlan":{"id":1,"provisionType":{"code":"manual"}}}`))
 	case strings.HasPrefix(req.URL.Path, "/api/library/cluster-layouts/") && req.Method == http.MethodGet:
 		f.serveLayout(w)
+	case req.URL.Path == "/api/clusters/42/history" && req.Method == http.MethodGet:
+		f.serveHistory(w)
 	case req.URL.Path == "/api/clusters/42/host-profile" && req.Method == http.MethodGet:
 		// No host profile is attached: the appliance answers 404, which the
 		// resource reads as host_profile_id null.
@@ -1038,12 +1136,27 @@ func (f *fakeAppliance) serveHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 func (f *fakeAppliance) serveLayout(w http.ResponseWriter) {
-	data, err := os.ReadFile(filepath.Join("testdata", "hks_layout_"+f.layout.kind+".json"))
+	fixture := "hks_layout_" + f.layout.kind + ".json"
+	if f.hvm {
+		fixture = "hvm_layout_2.json"
+	}
+	data, err := os.ReadFile(filepath.Join("testdata", fixture))
 	if err != nil {
 		f.t.Errorf("read layout fixture: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
 
 		return
+	}
+	if f.hvm && f.hvmLayoutVersion != "" {
+		// An HVM layout of another version, for instance 1.3, whose hosts
+		// are not managed in place.
+		var body map[string]any
+		if err := json.Unmarshal(data, &body); err != nil {
+			f.t.Errorf("decode layout fixture: %v", err)
+		}
+		layout, _ := body["layout"].(map[string]any)
+		layout["clusterVersion"] = f.hvmLayoutVersion
+		data, _ = json.Marshal(body)
 	}
 
 	_, _ = w.Write(data)
@@ -1147,6 +1260,34 @@ func (f *fakeAppliance) createCluster(body map[string]any) {
 
 	if f.hvm {
 		f.cluster["type"] = map[string]any{"id": 2, "name": "HVM"}
+		f.hvmServerSettings = map[string]any{}
+		f.hvmServerSettings["config"] = config
+		f.hvmServerSettings["interfaces"] = []map[string]any{{"name": "eth0"}}
+		for _, key := range []string{"plan", "sshUsername", "sshPort", "sshKeyPair", "dataDevice", "softwareRaid", "visibility"} {
+			if value, ok := server[key]; ok {
+				f.hvmServerSettings[key] = value
+			}
+		}
+		if value, ok := server["lvmEnabled"]; ok {
+			f.hvmServerSettings["lvmEnabled"] = value == "on"
+		}
+		if f.sdn {
+			// The SDN plugin records the association on the cluster, not on
+			// the hosts' shared configuration.
+			clusterConfig := map[string]any{"cn2Status": "enabled", "cn2NetworkServerId": "7"}
+			for key, value := range config {
+				clusterConfig[key] = value
+			}
+			f.cluster["config"] = clusterConfig
+		}
+		// The existing machines become the cluster's hosts.
+		if hosts, ok := server["sshHosts"].([]any); ok {
+			for _, item := range hosts {
+				host, _ := item.(map[string]any)
+				f.addWorker(fmt.Sprint(host["name"]), fmt.Sprint(host["ip"]), "provisioned")
+				f.registerSDN(f.workers[len(f.workers)-1])
+			}
+		}
 		// lvmEnabled is the "on"/"off" string the API reads, for every cluster type.
 		if lvm, isString := server["lvmEnabled"].(string); !isString || (lvm != "on" && lvm != "off") {
 			f.t.Errorf("HVM lvmEnabled = %v, want \"on\" or \"off\"", server["lvmEnabled"])
@@ -1203,6 +1344,63 @@ func (f *fakeAppliance) addWorker(name, host, status string) {
 		"id": 100 + f.nextServerID, "name": name, "sshHost": host,
 		"internalIp": host, "externalIp": host, "status": status,
 	})
+	if status == "failed" {
+		// What the appliance records: the install script's output on the
+		// failed step of the node's "server provision" process.
+		f.history = append([]map[string]any{{
+			"id": 500 + f.nextServerID, "status": "failed", "displayName": name,
+			"processType": map[string]any{"name": "server provision"}, "startDate": time.Now().UTC().Format(time.RFC3339),
+			"message": "E: Unable to satisfy dependencies",
+			"events": []map[string]any{{
+				"status": "failed", "processType": map[string]any{"name": "execute script"},
+				"error": "E: Unable to satisfy dependencies: ceph-common 20.2.0-0ubuntu2 is held",
+			}},
+		}}, f.history...)
+	}
+	if f.hvm && host != "" && status != "failed" {
+		// Morpheus runs the host's post-provision steps once it is provisioned,
+		// as a process of its own in the cluster's history, with the server's
+		// id; the host keeps the status provisioned throughout. The process
+		// completes after postProvisionPolls history reads -- or fails, for
+		// postProvisionFailHost: the cluster goes failed, the entry says why.
+		process := map[string]any{
+			"id": 600 + f.nextServerID, "status": "complete", "displayName": name, "serverId": 100 + f.nextServerID,
+			"processType": map[string]any{"code": "postProvisionServer", "name": "Post-Provision"},
+			"startDate":   time.Now().UTC().Format(time.RFC3339Nano),
+			"_readyAfter": f.historyReads + f.postProvisionPolls,
+		}
+		if host == f.postProvisionFailHost {
+			process["status"] = "failed"
+			process["message"] = "base64: /tmp/.corosync_authkey_b64: No such file or directory"
+			if f.cluster != nil {
+				f.cluster["status"] = "failed"
+			}
+			if f.sdn {
+				f.sdnOnboardFails = true
+			}
+		}
+		f.history = append([]map[string]any{process}, f.history...)
+	}
+}
+
+// serveHistory answers GET /api/clusters/42/history: a post-provision
+// process is served as running until its read count has passed.
+func (f *fakeAppliance) serveHistory(w http.ResponseWriter) {
+	f.historyReads++
+	processes := make([]map[string]any, 0, len(f.history))
+	for _, entry := range f.history {
+		process := map[string]any{}
+		for key, value := range entry {
+			if key != "_readyAfter" {
+				process[key] = value
+			}
+		}
+		if readyAfter, ok := entry["_readyAfter"].(int); ok && f.historyReads <= readyAfter {
+			process["status"] = "running"
+		}
+		processes = append(processes, process)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"processes": processes})
 }
 
 // serveWorkers implements the cluster worker endpoints the CLI uses: list,
@@ -1235,6 +1433,7 @@ func (f *fakeAppliance) serveWorkers(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		f.added = append(f.added, body.Server)
+		f.addedAt = append(f.addedAt, time.Now())
 
 		host, _ := body.Server["sshHost"].(string)
 		status := "provisioned"
@@ -1263,6 +1462,7 @@ func (f *fakeAppliance) serveWorkers(w http.ResponseWriter, req *http.Request) {
 					return
 				}
 				f.removed = append(f.removed, fmt.Sprint(worker["sshHost"]))
+				f.removedAt = time.Now()
 				f.workers = append(f.workers[:i], f.workers[i+1:]...)
 				_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 
@@ -1276,14 +1476,248 @@ func (f *fakeAppliance) serveWorkers(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
+// serveHostList answers GET /api/servers: the cluster's hosts for
+// clusterId=42, the virtual machines of a host for parentServerId=<id>.
+func (f *fakeAppliance) serveHostList(w http.ResponseWriter, req *http.Request) {
+	query := req.URL.Query()
+	servers := []map[string]any{}
+
+	switch {
+	case query.Get("clusterId") == "42":
+		for _, worker := range f.workers {
+			server := map[string]any{
+				"computeServerType": map[string]any{"id": 18, "code": "mvmHost"},
+				"serverGroup":       map[string]any{"id": 42},
+			}
+			for k, v := range worker {
+				if !strings.HasPrefix(k, "_") {
+					server[k] = v
+				}
+			}
+			servers = append(servers, server)
+		}
+	case query.Get("parentServerId") != "":
+		for _, worker := range f.workers {
+			if fmt.Sprint(worker["id"]) != query.Get("parentServerId") {
+				continue
+			}
+			host := fmt.Sprint(worker["sshHost"])
+			if worker["_maintenanceQueued"] == true && f.maintenanceNeverStarts {
+				// Queued and never picked up.
+				worker["_maintenanceQueued"] = "waiting"
+			}
+			if worker["_maintenanceQueued"] == true && f.maintenanceStalls {
+				// The job runs but never gets anywhere: the host stays maintenancing.
+				worker["status"] = "maintenancing"
+			}
+			if worker["_maintenanceQueued"] == true && !f.maintenanceStalls {
+				// The queued job: on its first read it starts (status
+				// maintenancing); after maintenancePolls reads the guests are
+				// gone; a read later Morpheus records status maintenance with
+				// the flag -- or the job fails, and the host is provisioned
+				// again with the flag off and the failure as its status message.
+				if f.maintenanceReads == nil {
+					f.maintenanceReads = map[string]int{}
+				}
+				f.maintenanceReads[host]++
+				switch {
+				case f.maintenanceGivesUp != "" && f.maintenanceReads[host] > f.maintenancePolls:
+					worker["maintenanceMode"] = false
+					worker["status"] = "provisioned"
+					worker["statusMessage"] = f.maintenanceGivesUp
+					delete(worker, "_maintenanceQueued")
+				case f.maintenanceReads[host] > f.maintenancePolls+1:
+					worker["status"] = "maintenance"
+					worker["maintenanceMode"] = true
+				case f.maintenanceReads[host] > f.maintenancePolls:
+					delete(f.vmsOnHost, host)
+				default:
+					worker["status"] = "maintenancing"
+				}
+			}
+			for i, name := range f.vmsOnHost[host] {
+				servers = append(servers, map[string]any{
+					"id": 1000 + i, "name": name, "parentServer": map[string]any{"id": worker["id"], "name": worker["name"]},
+				})
+			}
+		}
+	default:
+		f.t.Errorf("unexpected host list query: %s", req.URL.RawQuery)
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]any{"servers": servers, "meta": map[string]any{"total": len(servers)}})
+}
+
+// serveHost answers DELETE and PUT /api/servers/{id} for an HVM host, and
+// PUT /api/servers/{id}/maintenance.
+func (f *fakeAppliance) serveHost(w http.ResponseWriter, req *http.Request) {
+	id := strings.TrimPrefix(req.URL.Path, "/api/servers/")
+	maintenance := strings.HasSuffix(id, "/maintenance")
+	id = strings.TrimSuffix(id, "/maintenance")
+	for i, worker := range f.workers {
+		if fmt.Sprint(worker["id"]) != id {
+			continue
+		}
+		if maintenance {
+			f.maintenanceCalls++
+			var body struct {
+				Server map[string]any `json:"server"`
+			}
+			if req.Method != http.MethodPut || json.NewDecoder(req.Body).Decode(&body) != nil || body.Server["movePoweredOff"] != true {
+				f.t.Errorf("maintenance mode must be entered with PUT and movePoweredOff: %s %s", req.Method, req.URL)
+				w.WriteHeader(http.StatusBadRequest)
+
+				return
+			}
+			if f.maintenanceRefusal != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "msg": f.maintenanceRefusal})
+
+				return
+			}
+			if worker["status"] == "maintenancing" {
+				f.t.Errorf("a maintenance request was queued for a host whose maintenance job is still running")
+			}
+			// Queued: nothing on the host changes until the job runs.
+			worker["_maintenanceQueued"] = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+
+			return
+		}
+		switch req.Method {
+		case http.MethodDelete:
+			if req.URL.Query().Get("removeResources") != "false" || req.URL.Query().Get("removeInstances") != "false" ||
+				req.URL.Query().Get("preserveVolumes") != "true" || req.URL.Query().Has("force") {
+				f.t.Errorf("host removal must explicitly preserve resources without forcing: %s", req.URL)
+			}
+			f.deleteCalls++
+			if f.deleteAwaitsApproval {
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "msg": "Pending Delete Approval"})
+
+				return
+			}
+			f.removed = append(f.removed, fmt.Sprint(worker["sshHost"]))
+			f.removedAt = time.Now()
+			f.workers = append(f.workers[:i], f.workers[i+1:]...)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		case http.MethodPut:
+			var body struct {
+				Server map[string]any `json:"server"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+
+				return
+			}
+			if name, ok := body.Server["name"].(string); ok {
+				worker["name"] = name
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "server": worker})
+		}
+
+		return
+	}
+	w.WriteHeader(http.StatusNotFound)
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "msg": "Server not found"})
+}
+
+// startMaintenanceJob puts a host in the state a running maintenance-mode
+// job leaves it in: status maintenancing, flag off, the job queued.
+func (f *fakeAppliance) startMaintenanceJob(host string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, worker := range f.workers {
+		if worker["sshHost"] == host {
+			worker["status"] = "maintenancing"
+			worker["_maintenanceQueued"] = true
+		}
+	}
+}
+
 // dropWorker removes a worker as if someone had removed it in Morpheus.
 // addUnmanagedWorker adds a provisioned worker outside Terraform, as a
-// person would through the UI.
+// person would through the UI; on an SDN-enabled cluster the plugin has
+// onboarded it.
 func (f *fakeAppliance) addUnmanagedWorker(host string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.addWorker("manual-"+host, host, "provisioned")
+	f.registerSDN(f.workers[len(f.workers)-1])
+}
+
+// registerSDN records that the SDN plugin has finished onboarding a host.
+func (f *fakeAppliance) registerSDN(worker map[string]any) {
+	if !f.sdn {
+		return
+	}
+	if f.sdnRegistered == nil {
+		f.sdnRegistered = map[string]bool{}
+	}
+	f.sdnRegistered[fmt.Sprint(worker["id"])] = true
+}
+
+// registerSDNHost is registerSDN for a test, by the host's address: what an
+// operator's recovery with the SDN plugin achieves.
+func (f *fakeAppliance) registerSDNHost(host string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, worker := range f.workers {
+		if worker["sshHost"] == host {
+			f.registerSDN(worker)
+		}
+	}
+}
+
+// stampSDN adds to a host record, as GET /api/servers/{id} returns it, the
+// keys the SDN plugin writes once it has onboarded the host. An added host
+// is onboarded in the background: its keys appear after sdnOnboardReads
+// reads, never when sdnOnboardFails; with sdnPreflightAlarm the plugin
+// raises its alarm on the first read instead.
+func (f *fakeAppliance) stampSDN(server map[string]any) {
+	if !f.sdn {
+		return
+	}
+	id := fmt.Sprint(server["id"])
+	if !f.sdnRegistered[id] {
+		if f.sdnReads == nil {
+			f.sdnReads = map[string]int{}
+		}
+		f.sdnReads[id]++
+		switch {
+		case f.sdnPreflightAlarm:
+			if f.sdnReads[id] == 1 {
+				f.alarms = append(f.alarms, map[string]any{
+					"id": 900 + len(f.alarms), "name": "SDN Dataplane Pre-flight Failure on " + fmt.Sprint(server["name"]),
+					"category": "sdn.alarm.7", "refType": "NetworkServer", "refId": 7, "status": "error",
+					"statusMessage": fmt.Sprintf("Host %v: Interface vhost0 has unsupported driver tun", server["name"]),
+					"startDate":     time.Now().UTC().Format("2006-01-02T15:04:05Z0700"), "active": true, "acknowledged": false,
+				})
+			}
+
+			return
+		case f.sdnOnboardFails, f.sdnReads[id] <= f.sdnOnboardReads:
+			return
+		}
+		f.registerSDN(server)
+	}
+
+	config := map[string]any{}
+	if shared, ok := server["config"].(map[string]any); ok {
+		for key, value := range shared {
+			config[key] = value
+		}
+	}
+	config["vtep_ip"] = "10.30.0." + id
+	config["sdn_hostname"] = server["name"]
+	config["sdn_installed_controller_id"] = "7"
+	config["sdn_installed_controller_version"] = "9.1.0"
+	config["sdn_installed_plugin_version"] = "1.1.0"
+	config["sdn_installed_stamped_at"] = "2026-11-25T12:00:00Z"
+	config["sdn_memory_reserved"] = 5368709120.0
+	server["config"] = config
 }
 
 func (f *fakeAppliance) dropWorker(host string) {
@@ -1293,6 +1727,7 @@ func (f *fakeAppliance) dropWorker(host string) {
 	for i, worker := range f.workers {
 		if worker["sshHost"] == host {
 			f.workers = append(f.workers[:i], f.workers[i+1:]...)
+			f.droppedAt, f.listedAfterDrop = time.Now(), time.Time{}
 
 			return
 		}

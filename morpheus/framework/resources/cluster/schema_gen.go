@@ -379,6 +379,13 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "Description of the cluster to be created",
 				MarkdownDescription: "Description of the cluster to be created",
 			},
+			"evacuate_hosts_on_removal": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Whether a host of an HVM 2.0 cluster that still runs virtual machines is evacuated before it is removed. Off by default: such a host is not removed and the apply fails. On, the host is put into maintenance mode, which migrates its virtual machines (powered-off ones included) to the cluster's other hosts, and it is removed once it is empty and Morpheus has recorded it in maintenance, within 30 minutes. Morpheus refuses maintenance mode for a host with a pinned virtual machine, for virtual machines on local storage that are not shut down, or when the other hosts lack the capacity, and it can give up after accepting the request, leaving maintenance mode again; either is reported with Morpheus's message and nothing is removed. A host that is not empty when the wait ends is reported with the state Morpheus shows for it; migrations already made stand. HKS workers are drained by Morpheus's own worker removal and are not affected.",
+				MarkdownDescription: "Whether a host of an HVM 2.0 cluster that still runs virtual machines is evacuated before it is removed. Off by default: such a host is not removed and the apply fails. On, the host is put into maintenance mode, which migrates its virtual machines (powered-off ones included) to the cluster's other hosts, and it is removed once it is empty and Morpheus has recorded it in maintenance, within 30 minutes. Morpheus refuses maintenance mode for a host with a pinned virtual machine, for virtual machines on local storage that are not shut down, or when the other hosts lack the capacity, and it can give up after accepting the request, leaving maintenance mode again; either is reported with Morpheus's message and nothing is removed. A host that is not empty when the wait ends is reported with the state Morpheus shows for it; migrations already made stand. HKS workers are drained by Morpheus's own worker removal and are not affected.",
+				Default:             booldefault.StaticBool(false),
+			},
 			"group_id": schema.Int64Attribute{
 				Required:            true,
 				Description:         "The Group ID to provision the cluster into",
@@ -422,8 +429,8 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 			"remove_unmanaged_nodes": schema.BoolAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Whether a node that is in the cluster on the appliance but not in the configuration is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all`, and named by a warning on every plan while it is there. On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`).",
-				MarkdownDescription: "Whether a node that is in the cluster on the appliance but not in the configuration is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all`, and named by a warning on every plan while it is there. On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`).",
+				Description:         "Whether a node that joined the cluster outside Terraform, after it was created or imported, is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all` or `server.ssh_hosts_all`, and named by a warning on every plan while it is there. (Import records every node present as configured; this setting is about nodes that join afterwards.) On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`) and HVM 2.0 clusters (`server.ssh_hosts`, listed in `server.ssh_hosts_all`).",
+				MarkdownDescription: "Whether a node that joined the cluster outside Terraform, after it was created or imported, is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all` or `server.ssh_hosts_all`, and named by a warning on every plan while it is there. (Import records every node present as configured; this setting is about nodes that join afterwards.) On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`) and HVM 2.0 clusters (`server.ssh_hosts`, listed in `server.ssh_hosts_all`).",
 				Default:             booldefault.StaticBool(false),
 			},
 			"server": schema.SingleNestedAttribute{
@@ -444,11 +451,13 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 					},
 					"lvm_enabled": schema.BoolAttribute{
 						Optional:            true,
-						Description:         "Whether to put the cluster hosts' data volume on LVM.",
-						MarkdownDescription: "Whether to put the cluster hosts' data volume on LVM.",
+						Computed:            true,
+						Description:         "Whether to put the cluster hosts' data volume on LVM. Off by default, which is also what the API does when the setting is not sent; an imported cluster records it as off when it is not on. Unset and off are the same setting: a change between them does not replace the cluster.",
+						MarkdownDescription: "Whether to put the cluster hosts' data volume on LVM. Off by default, which is also what the API does when the setting is not sent; an imported cluster records it as off when it is not on. Unset and off are the same setting: a change between them does not replace the cluster.",
 						PlanModifiers: []planmodifier.Bool{
-							boolplanmodifier.RequiresReplace(),
+							lvmEnabledRequiresReplace(),
 						},
+						Default: booldefault.StaticBool(false),
 					},
 					"management_net_interface": schema.StringAttribute{
 						Optional:            true,
@@ -547,11 +556,35 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 							},
 						},
 						Optional:            true,
-						Description:         "Array of Host IPs and Names. This is used in conjunction with sshUsername and sshPassword/sshKeyPair to add existing hosts such as with HPE VM clusters.",
-						MarkdownDescription: "Array of Host IPs and Names. This is used in conjunction with sshUsername and sshPassword/sshKeyPair to add existing hosts such as with HPE VM clusters.",
+						Description:         "The existing hosts to add to the cluster, by IP address and name, reached with `ssh_username` and `ssh_password_wo` or `ssh_key_pair_id`. On an HVM 2.0 cluster (`config_hvm`) this is the set of hypervisors Terraform manages and changes apply in place: a host added here is added to the cluster; a host removed from here is removed from the cluster, the machine kept; a host that disappears from the cluster is re-added; a host still running virtual machines is not removed. A host added to the cluster outside Terraform is left alone and reported in `ssh_hosts_all` unless `remove_unmanaged_nodes` is set. Import records every host of the cluster here, so a configuration that then lists fewer hosts removes the others on its first apply, as any shortening of this list does; reach a no-change plan after import before changing the list. On an SDN-enabled cluster each change is followed through: an added host is waited for until the SDN plugin has registered it with the controller, and a removed host is followed by a quiet period for the plugin to uninstall its dataplane (a removal offboards the host from SDN and reverts its boot configuration). Membership does not change while a plugin operation is in progress or a member is not registered: recover the host with the SDN plugin first. On other cluster types a change replaces the cluster.",
+						MarkdownDescription: "The existing hosts to add to the cluster, by IP address and name, reached with `ssh_username` and `ssh_password_wo` or `ssh_key_pair_id`. On an HVM 2.0 cluster (`config_hvm`) this is the set of hypervisors Terraform manages and changes apply in place: a host added here is added to the cluster; a host removed from here is removed from the cluster, the machine kept; a host that disappears from the cluster is re-added; a host still running virtual machines is not removed. A host added to the cluster outside Terraform is left alone and reported in `ssh_hosts_all` unless `remove_unmanaged_nodes` is set. Import records every host of the cluster here, so a configuration that then lists fewer hosts removes the others on its first apply, as any shortening of this list does; reach a no-change plan after import before changing the list. On an SDN-enabled cluster each change is followed through: an added host is waited for until the SDN plugin has registered it with the controller, and a removed host is followed by a quiet period for the plugin to uninstall its dataplane (a removal offboards the host from SDN and reverts its boot configuration). Membership does not change while a plugin operation is in progress or a member is not registered: recover the host with the SDN plugin first. On other cluster types a change replaces the cluster.",
 						PlanModifiers: []planmodifier.Set{
-							setplanmodifier.RequiresReplace(),
+							hvmHostsRequiresReplace(),
 						},
+					},
+					"ssh_hosts_all": schema.SetNestedAttribute{
+						NestedObject: schema.NestedAttributeObject{
+							Attributes: map[string]schema.Attribute{
+								"ip": schema.StringAttribute{
+									Computed:            true,
+									Description:         "Host IP",
+									MarkdownDescription: "Host IP",
+								},
+								"name": schema.StringAttribute{
+									Computed:            true,
+									Description:         "Host Name",
+									MarkdownDescription: "Host Name",
+								},
+							},
+							CustomType: SshHostsAllType{
+								ObjectType: types.ObjectType{
+									AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+								},
+							},
+						},
+						Computed:            true,
+						Description:         "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`. Read from the appliance on every refresh and after every apply; unset for other cluster types.",
+						MarkdownDescription: "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`. Read from the appliance on every refresh and after every apply; unset for other cluster types.",
 					},
 					"ssh_key_pair_id": schema.Int64Attribute{
 						Optional:            true,
@@ -711,7 +744,7 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "Configuration options for the cluster's workers.",
 				MarkdownDescription: "Configuration options for the cluster's workers.",
 				PlanModifiers: []planmodifier.Object{
-					objectplanmodifier.RequiresReplace(),
+					serverRequiresReplace(),
 				},
 			},
 			"service_url": schema.StringAttribute{
@@ -756,6 +789,7 @@ type ClusterModel struct {
 	ConfigHvm                ConfigHvmValue                `tfsdk:"config_hvm"`
 	CpuPlacementMode         types.String                  `tfsdk:"cpu_placement_mode"`
 	Description              types.String                  `tfsdk:"description"`
+	EvacuateHostsOnRemoval   types.Bool                    `tfsdk:"evacuate_hosts_on_removal"`
 	GroupId                  types.Int64                   `tfsdk:"group_id"`
 	HostProfileId            types.Int64                   `tfsdk:"host_profile_id"`
 	Id                       types.Int64                   `tfsdk:"id"`
@@ -4471,6 +4505,24 @@ func (t ServerType) ValueFromObject(ctx context.Context, in basetypes.ObjectValu
 			fmt.Sprintf(`ssh_hosts expected to be basetypes.SetValue, was: %T`, sshHostsAttribute))
 	}
 
+	sshHostsAllAttribute, ok := attributes["ssh_hosts_all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ssh_hosts_all is missing from object`)
+
+		return nil, diags
+	}
+
+	sshHostsAllVal, ok := sshHostsAllAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ssh_hosts_all expected to be basetypes.SetValue, was: %T`, sshHostsAllAttribute))
+	}
+
 	sshKeyPairIdAttribute, ok := attributes["ssh_key_pair_id"]
 
 	if !ok {
@@ -4649,6 +4701,7 @@ func (t ServerType) ValueFromObject(ctx context.Context, in basetypes.ObjectValu
 		ServicePlanId:          servicePlanIdVal,
 		SoftwareRaidEnabled:    softwareRaidEnabledVal,
 		SshHosts:               sshHostsVal,
+		SshHostsAll:            sshHostsAllVal,
 		SshKeyPairId:           sshKeyPairIdVal,
 		SshPasswordWo:          sshPasswordWoVal,
 		SshPasswordWoVersion:   sshPasswordWoVersionVal,
@@ -4923,6 +4976,24 @@ func NewServerValue(attributeTypes map[string]attr.Type, attributes map[string]a
 			fmt.Sprintf(`ssh_hosts expected to be basetypes.SetValue, was: %T`, sshHostsAttribute))
 	}
 
+	sshHostsAllAttribute, ok := attributes["ssh_hosts_all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ssh_hosts_all is missing from object`)
+
+		return NewServerValueUnknown(), diags
+	}
+
+	sshHostsAllVal, ok := sshHostsAllAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ssh_hosts_all expected to be basetypes.SetValue, was: %T`, sshHostsAllAttribute))
+	}
+
 	sshKeyPairIdAttribute, ok := attributes["ssh_key_pair_id"]
 
 	if !ok {
@@ -5101,6 +5172,7 @@ func NewServerValue(attributeTypes map[string]attr.Type, attributes map[string]a
 		ServicePlanId:          servicePlanIdVal,
 		SoftwareRaidEnabled:    softwareRaidEnabledVal,
 		SshHosts:               sshHostsVal,
+		SshHostsAll:            sshHostsAllVal,
 		SshKeyPairId:           sshKeyPairIdVal,
 		SshPasswordWo:          sshPasswordWoVal,
 		SshPasswordWoVersion:   sshPasswordWoVersionVal,
@@ -5191,6 +5263,7 @@ type ServerValue struct {
 	ServicePlanId          basetypes.Int64Value  `tfsdk:"service_plan_id"`
 	SoftwareRaidEnabled    basetypes.BoolValue   `tfsdk:"software_raid_enabled"`
 	SshHosts               basetypes.SetValue    `tfsdk:"ssh_hosts"`
+	SshHostsAll            basetypes.SetValue    `tfsdk:"ssh_hosts_all"`
 	SshKeyPairId           basetypes.Int64Value  `tfsdk:"ssh_key_pair_id"`
 	SshPasswordWo          basetypes.StringValue `tfsdk:"ssh_password_wo"`
 	SshPasswordWoVersion   basetypes.Int64Value  `tfsdk:"ssh_password_wo_version"`
@@ -5204,7 +5277,7 @@ type ServerValue struct {
 }
 
 func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
-	attrTypes := make(map[string]tftypes.Type, 20)
+	attrTypes := make(map[string]tftypes.Type, 21)
 
 	var val tftypes.Value
 	var err error
@@ -5226,6 +5299,9 @@ func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error
 	attrTypes["ssh_hosts"] = basetypes.SetType{
 		ElemType: SshHostsValue{}.Type(ctx),
 	}.TerraformType(ctx)
+	attrTypes["ssh_hosts_all"] = basetypes.SetType{
+		ElemType: SshHostsAllValue{}.Type(ctx),
+	}.TerraformType(ctx)
 	attrTypes["ssh_key_pair_id"] = basetypes.Int64Type{}.TerraformType(ctx)
 	attrTypes["ssh_password_wo"] = basetypes.StringType{}.TerraformType(ctx)
 	attrTypes["ssh_password_wo_version"] = basetypes.Int64Type{}.TerraformType(ctx)
@@ -5244,7 +5320,7 @@ func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error
 
 	switch v.state {
 	case attr.ValueStateKnown:
-		vals := make(map[string]tftypes.Value, 20)
+		vals := make(map[string]tftypes.Value, 21)
 
 		val, err = v.DataDevice.ToTerraformValue(ctx)
 		if err != nil {
@@ -5322,6 +5398,13 @@ func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error
 		}
 
 		vals["ssh_hosts"] = val
+
+		val, err = v.SshHostsAll.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["ssh_hosts_all"] = val
 
 		val, err = v.SshKeyPairId.ToTerraformValue(ctx)
 		if err != nil {
@@ -5473,6 +5556,35 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 		)
 	}
 
+	sshHostsAllVal := types.SetValueMust(
+		SshHostsAllType{
+			basetypes.ObjectType{
+				AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+			},
+		},
+		v.SshHostsAll.Elements(),
+	)
+
+	if v.SshHostsAll.IsNull() {
+		sshHostsAllVal = types.SetNull(
+			SshHostsAllType{
+				basetypes.ObjectType{
+					AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+				},
+			},
+		)
+	}
+
+	if v.SshHostsAll.IsUnknown() {
+		sshHostsAllVal = types.SetUnknown(
+			SshHostsAllType{
+				basetypes.ObjectType{
+					AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+				},
+			},
+		)
+	}
+
 	tagsVal := types.SetValueMust(
 		TagsType{
 			basetypes.ObjectType{
@@ -5562,6 +5674,9 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 			"ssh_hosts": basetypes.SetType{
 				ElemType: SshHostsValue{}.Type(ctx),
 			},
+			"ssh_hosts_all": basetypes.SetType{
+				ElemType: SshHostsAllValue{}.Type(ctx),
+			},
 			"ssh_key_pair_id":         basetypes.Int64Type{},
 			"ssh_password_wo":         basetypes.StringType{},
 			"ssh_password_wo_version": basetypes.Int64Type{},
@@ -5595,6 +5710,9 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 		"software_raid_enabled": basetypes.BoolType{},
 		"ssh_hosts": basetypes.SetType{
 			ElemType: SshHostsValue{}.Type(ctx),
+		},
+		"ssh_hosts_all": basetypes.SetType{
+			ElemType: SshHostsAllValue{}.Type(ctx),
 		},
 		"ssh_key_pair_id":         basetypes.Int64Type{},
 		"ssh_password_wo":         basetypes.StringType{},
@@ -5633,6 +5751,7 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 			"service_plan_id":          v.ServicePlanId,
 			"software_raid_enabled":    v.SoftwareRaidEnabled,
 			"ssh_hosts":                sshHostsVal,
+			"ssh_hosts_all":            sshHostsAllVal,
 			"ssh_key_pair_id":          v.SshKeyPairId,
 			"ssh_password_wo":          v.SshPasswordWo,
 			"ssh_password_wo_version":  v.SshPasswordWoVersion,
@@ -5706,6 +5825,10 @@ func (v ServerValue) Equal(o attr.Value) bool {
 		return false
 	}
 
+	if !v.SshHostsAll.Equal(other.SshHostsAll) {
+		return false
+	}
+
 	if !v.SshKeyPairId.Equal(other.SshKeyPairId) {
 		return false
 	}
@@ -5771,6 +5894,9 @@ func (v ServerValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
 		"software_raid_enabled": basetypes.BoolType{},
 		"ssh_hosts": basetypes.SetType{
 			ElemType: SshHostsValue{}.Type(ctx),
+		},
+		"ssh_hosts_all": basetypes.SetType{
+			ElemType: SshHostsAllValue{}.Type(ctx),
 		},
 		"ssh_key_pair_id":         basetypes.Int64Type{},
 		"ssh_password_wo":         basetypes.StringType{},
@@ -6548,6 +6674,389 @@ func (v SshHostsValue) Type(ctx context.Context) attr.Type {
 }
 
 func (v SshHostsValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"ip":   basetypes.StringType{},
+		"name": basetypes.StringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = SshHostsAllType{}
+
+type SshHostsAllType struct {
+	basetypes.ObjectType
+}
+
+func (t SshHostsAllType) Equal(o attr.Type) bool {
+	other, ok := o.(SshHostsAllType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t SshHostsAllType) String() string {
+	return "SshHostsAllType"
+}
+
+func (t SshHostsAllType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewSshHostsAllValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewSshHostsAllValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return nil, diags
+	}
+
+	ipVal, ok := ipAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be basetypes.StringValue, was: %T`, ipAttribute))
+	}
+
+	nameAttribute, ok := attributes["name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`name is missing from object`)
+
+		return nil, diags
+	}
+
+	nameVal, ok := nameAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`name expected to be basetypes.StringValue, was: %T`, nameAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return SshHostsAllValue{
+		Ip:    ipVal,
+		Name:  nameVal,
+		state: attr.ValueStateKnown,
+	}, diags
+}
+
+func NewSshHostsAllValueNull() SshHostsAllValue {
+	return SshHostsAllValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewSshHostsAllValueUnknown() SshHostsAllValue {
+	return SshHostsAllValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewSshHostsAllValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (SshHostsAllValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing SshHostsAllValue Attribute Value",
+				"While creating a SshHostsAllValue value, a missing attribute value was detected. "+
+					"A SshHostsAllValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("SshHostsAllValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid SshHostsAllValue Attribute Type",
+				"While creating a SshHostsAllValue value, an invalid attribute value was detected. "+
+					"A SshHostsAllValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("SshHostsAllValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("SshHostsAllValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra SshHostsAllValue Attribute Value",
+				"While creating a SshHostsAllValue value, an extra attribute value was detected. "+
+					"A SshHostsAllValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra SshHostsAllValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	ipVal, ok := ipAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be basetypes.StringValue, was: %T`, ipAttribute))
+	}
+
+	nameAttribute, ok := attributes["name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`name is missing from object`)
+
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	nameVal, ok := nameAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`name expected to be basetypes.StringValue, was: %T`, nameAttribute))
+	}
+
+	if diags.HasError() {
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	return SshHostsAllValue{
+		Ip:    ipVal,
+		Name:  nameVal,
+		state: attr.ValueStateKnown,
+	}, diags
+}
+
+func NewSshHostsAllValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) SshHostsAllValue {
+	object, diags := NewSshHostsAllValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewSshHostsAllValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t SshHostsAllType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewSshHostsAllValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewSshHostsAllValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewSshHostsAllValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewSshHostsAllValueMust(SshHostsAllValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t SshHostsAllType) ValueType(ctx context.Context) attr.Value {
+	return SshHostsAllValue{}
+}
+
+var _ basetypes.ObjectValuable = SshHostsAllValue{}
+
+type SshHostsAllValue struct {
+	Ip    basetypes.StringValue `tfsdk:"ip"`
+	Name  basetypes.StringValue `tfsdk:"name"`
+	state attr.ValueState
+}
+
+func (v SshHostsAllValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 2)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["ip"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["name"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 2)
+
+		val, err = v.Ip.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["ip"] = val
+
+		val, err = v.Name.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["name"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v SshHostsAllValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v SshHostsAllValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v SshHostsAllValue) String() string {
+	return "SshHostsAllValue"
+}
+
+func (v SshHostsAllValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributeTypes := map[string]attr.Type{
+		"ip":   basetypes.StringType{},
+		"name": basetypes.StringType{},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"ip":   v.Ip,
+			"name": v.Name,
+		})
+
+	return objVal, diags
+}
+
+func (v SshHostsAllValue) Equal(o attr.Value) bool {
+	other, ok := o.(SshHostsAllValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.Ip.Equal(other.Ip) {
+		return false
+	}
+
+	if !v.Name.Equal(other.Name) {
+		return false
+	}
+
+	return true
+}
+
+func (v SshHostsAllValue) Type(ctx context.Context) attr.Type {
+	return SshHostsAllType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v SshHostsAllValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
 	return map[string]attr.Type{
 		"ip":   basetypes.StringType{},
 		"name": basetypes.StringType{},

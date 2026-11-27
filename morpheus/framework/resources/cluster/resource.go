@@ -59,6 +59,7 @@ func (r *Resource) ValidateConfig(
 	}
 
 	resp.Diagnostics.Append(validateHKSConfig(ctx, config, true)...)
+	resp.Diagnostics.Append(validateHVMHosts(ctx, config)...)
 }
 
 func checkStatusDone(status string, targetStatuses []string, errorStatuses []string) error {

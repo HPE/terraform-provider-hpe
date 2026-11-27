@@ -27,6 +27,7 @@ var notClearable = clearable.NotClearable{
 	"config_hvm":                 "nested block; removing a whole block is not yet supported",
 	"host_profile_id":            "removal is reconciled by detaching via the dedicated cluster host-profile endpoint (an id diff to null), not by clearing a field in the cluster update body",
 	"remove_unmanaged_nodes":     "a provider-side setting with a default of false; removing it is the default, nothing is sent to Morpheus",
+	"evacuate_hosts_on_removal":  "a provider-side setting with a default of false; removing it is the default, nothing is sent to Morpheus",
 	"timeouts":                   "nested block; removing a whole block is not yet supported",
 	"workflow_id":                "a change or removal replaces the cluster",
 }

@@ -248,4 +248,5 @@ func (r *Resource) ModifyPlan(
 	}
 
 	r.validateHKSPlan(ctx, req, resp)
+	r.validateHVMScalingPlan(ctx, req, resp)
 }

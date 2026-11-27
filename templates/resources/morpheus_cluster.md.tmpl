@@ -149,11 +149,95 @@ drained. Add first and remove in a later apply.
 
 ## Scaling HVM 2.0 clusters
 
-~> The set of cluster hosts is fixed at create time by `server.ssh_hosts`. Changing `server.ssh_hosts` (for example, to add or remove a host) forces the cluster to be **replaced** rather than scaled in place; the provider does not support adding or removing hosts on an existing cluster. Plan host changes accordingly, since a replacement destroys and recreates the cluster.
+The [HVM 2.0 Clusters: Create, Adopt and Manage Hosts](../guides/hvm_cluster_hosts.md) guide walks through
+preparing a host, the add/remove sequence, adopting an existing cluster, clusters with SDN and the
+messages a refused plan or apply shows.
+
+-> Hosts of an HVM 2.0 cluster can be added and removed **in place** by changing `server.ssh_hosts`. Hosts
+are matched by IP address: a new entry joins a prepared HVM hypervisor to the cluster, with the
+cluster's SSH settings, service plan and `config_hvm` (the machine must already carry the cluster's
+`virt_switch_name`, as the first hosts did); a removed entry removes the host from the cluster and from
+Morpheus, and the machine itself is kept; a changed `name` renames the host; a host removed outside
+Terraform shows as drift on the next plan and is added back. A host that still runs virtual machines is
+**not removed** by default — migrate them off first, including powered-off guests — or set
+`evacuate_hosts_on_removal = true` to have the host put into maintenance mode, which migrates its
+guests to the cluster's other hosts, and removed once it is empty and recorded in maintenance (Morpheus
+refuses maintenance mode for a pinned guest, for local-storage guests that are not shut down or for lack
+of capacity, and can give up after accepting it; either is reported and the host kept). Any other
+`server` change replaces the cluster, as before.
+
+### Clusters with SDN
+
+On a cluster whose SDN (the HPE Morpheus SDN plugin's Juniper CN2 controller) is enabled, Morpheus hands
+every host that joins to the plugin to onboard — install the dataplane and register the host with the
+controller — and every host that leaves to the plugin to offboard. Both run in the background: a host is
+reported `provisioned` before its onboarding has finished, and its record is gone before its offboarding
+has. The resource follows each change through, one host at a time:
+
+- An **added** host is waited for until the plugin has registered it with the controller (its VTEP
+  address and installed-controller stamps are recorded), up to 20 minutes. If the plugin raises its
+  dataplane pre-flight alarm for the host, the apply fails at once; if the registration never appears, it
+  fails at the timeout. Either way the host **is** in the cluster — recover it with the SDN plugin, then
+  apply again: the retried apply only waits for the recovered host.
+- A **removed** host is offboarded by the plugin: its dataplane is uninstalled and its boot configuration
+  reverted, after the record is gone. The apply waits a two-minute quiet period for that before the next
+  change. Re-adding the same machine later reinstalls its dataplane.
+- Membership **does not change** while the plugin has an operation in progress on the cluster, while any
+  member is not fully registered (an onboarding still running, or one that failed), or while SDN state
+  remains on a cluster whose SDN is not enabled. The plan or apply says which host or operation; wait, or
+  recover the host with the SDN plugin, and plan again. Import, refresh and unchanged plans are unaffected.
+
+Do not clear a host's SDN metadata by hand to get past a refusal: the metadata is how the resource knows
+the plugin finished.
+
+~> Host removal requires a master-tenant user assigned only the built-in **System Admin** role with full
+inventory permissions. Scoped inventories cannot prove a host is empty. Incomplete listings, ambiguous
+addresses and unknown layout eligibility block the operation. Resource and volume preservation is explicit;
+force deletion is never used. Changes that resolve to the same server ID under different IPs are refused
+rather than deleting a still-desired host.
+
+Removing `server.ssh_hosts` from the configuration of a cluster whose hosts are managed in place is
+rejected: an empty membership would be read as removing every host. Remove individual entries instead. To
+stop managing the cluster without deleting it, explicitly remove it from Terraform state. Replacing the
+`config_hvm` block with the generic `config` block is an in-place update of the record that ends in-place
+host management: the hosts stay as they are, and a later change to `server.ssh_hosts` replaces the cluster
+as it does for any other cluster type. On an HVM cluster whose layout predates in-place management (before
+HVM 2.0), a change to `server.ssh_hosts` replaces the cluster, as it always did. Keep
+`lifecycle { prevent_destroy = true }` for existing clusters until you have reviewed a plan and
+deliberately intend a cluster deletion.
+
+`ssh_hosts` is the set of hosts Terraform manages, not necessarily every host in the cluster. A host added
+outside Terraform is **left in place** by default: it is not in `ssh_hosts`, it appears in the computed
+`ssh_hosts_all`, and every plan names it in a warning while it is there. To manage it, add its address and
+name to `ssh_hosts`. To have Terraform remove such hosts instead, set `remove_unmanaged_nodes = true`: the
+configured set is then the whole membership, a refresh records the extra host in `ssh_hosts`, the plan
+shows its removal, and the next apply removes it. With that setting, an apply that would both add and
+remove hosts is refused, for the same reason as for HKS workers: a configured host that Morpheus reports
+under a different address looks like one of each. Add first and remove in a later apply.
 
 ## Import
 
-External Kubernetes registrations can be imported by their numeric cluster ID. Other cluster types do not support import.
+External Kubernetes registrations and HVM 2.0 Manual clusters can be imported by their numeric cluster ID.
+Other cluster types do not support import.
+
+### HVM 2.0
+
+```shell
+terraform import hpe_morpheus_cluster.hvm 4
+```
+
+Import reconstructs `config_hvm`, `server.ssh_hosts`, and the recoverable shared bootstrap settings from
+all member hosts. It rejects conflicting per-host settings instead of choosing one host arbitrarily.
+Passwords are never imported. Supply the existing `server.ssh_password_wo` when adding a password-authenticated
+host; the write-only import sentinel preserves its initial adoption behaviour.
+
+Start with configuration matching `terraform state show`, and obtain an empty plan before changing membership.
+Unrecoverable creation inputs (such as the original volume request and per-host naming template) remain null:
+do not invent values for them. Explicitly adding or changing an immutable bootstrap setting still follows its
+replacement rule; import does not disable replacement rules for genuine configuration changes. Protect the
+cluster with `prevent_destroy` while adopting it.
+
+### External Kubernetes
 
 ```shell
 terraform import hpe_morpheus_cluster.external 5
