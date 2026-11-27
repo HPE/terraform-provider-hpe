@@ -42,7 +42,7 @@ Morpheus enables affinity groups on the following cloud types:
 
 ~> **Note** `pool_id` is effectively required. Morpheus rejects the creation of a cloud affinity group that has no pool, so although the schema marks `pool_id` optional, omitting it fails at apply time with `No pool specified for affinity group`. The pool must be a resource pool of type Cluster on the cloud referenced by `cloud_id`, because the group is realised as a DRS rule on that cluster.
 
--> Morpheus ignores `affinity_type` and `pool_id` on update, so a change to either replaces the affinity group.
+-> Morpheus ignores `affinity_type` and `pool_id` on update, so a change to either replaces the affinity group. When `affinity_type` is omitted at creation, Morpheus creates a `KEEP_SEPARATE` group and the attribute reads back as that value; set it explicitly for a `KEEP_TOGETHER` group.
 
 -> Note that Morpheus version `8.0.10` or later is required for affinity group support.
 

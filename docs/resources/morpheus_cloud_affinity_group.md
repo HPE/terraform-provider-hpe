@@ -42,7 +42,7 @@ Morpheus enables affinity groups on the following cloud types:
 
 ~> **Note** `pool_id` is effectively required. Morpheus rejects the creation of a cloud affinity group that has no pool, so although the schema marks `pool_id` optional, omitting it fails at apply time with `No pool specified for affinity group`. The pool must be a resource pool of type Cluster on the cloud referenced by `cloud_id`, because the group is realised as a DRS rule on that cluster.
 
--> Morpheus ignores `affinity_type` and `pool_id` on update, so a change to either replaces the affinity group.
+-> Morpheus ignores `affinity_type` and `pool_id` on update, so a change to either replaces the affinity group. When `affinity_type` is omitted at creation, Morpheus creates a `KEEP_SEPARATE` group and the attribute reads back as that value; set it explicitly for a `KEEP_TOGETHER` group.
 
 -> Note that Morpheus version `8.0.10` or later is required for affinity group support.
 
@@ -73,21 +73,20 @@ resource "hpe_morpheus_cloud_affinity_group" "example" {
 ### Optional
 
 - `active` (Boolean) Whether the affinity group is active.
-- `affinity_type` (String) The affinity type. Valid values are KEEP_TOGETHER and KEEP_SEPARATE.
+- `affinity_type` (String) The affinity type. Valid values are KEEP_TOGETHER and KEEP_SEPARATE. Defaults to KEEP_SEPARATE on the appliance when omitted at creation.
 - `pool_id` (Number) The ID of the resource pool to scope the affinity group to.
 - `resource_permissions` (Attributes) Resource permissions for group access. (see [below for nested schema](#nestedatt--resource_permissions))
 - `servers` (Set of Number) The compute servers in this affinity group, as the API reports them.
-Set it to make this resource the owner of the group's membership: the
-group is created with these members and every apply re-asserts exactly
-this set, so a server added by other means -- an instance provisioned
-into the group, a node added to one -- plans a correction. Leave it out
-to manage membership one server at a time with
-hpe_morpheus_cloud_affinity_group_member (never both on one group).
-Morpheus 9.1 refuses to create an affinity group with no members: a
-VM-to-VM rule needs this set, and the other shape it accepts -- a
-VM-to-host rule from a VM group and a host group -- is read-only on
-this resource, so against 9.1 a group can only be created with this set
-(the provider refuses such a plan up front on 9.1 and later).
+Set it to own the group's membership: the group is created with these
+members and every later run re-asserts exactly this set, so a server
+added by other means -- an instance provisioned into the group, a node
+added to one -- is removed again. Leave it out to manage membership one
+server at a time with hpe_morpheus_cloud_affinity_group_member (never
+both on one group). Morpheus 9.1 refuses to create an affinity group
+with no members: a VM-to-VM rule needs this set, and the other shape it
+accepts -- a VM-to-host rule from a VM group and a host group -- is
+read-only here, so against 9.1 a group can only be created with this
+set (refused up front on 9.1 and later, before the API is called).
 - `tenant_ids` (Set of Number, Deprecated) Deprecated: has no effect. The Morpheus API rejects tenant assignment on affinity groups and does not apply it, so the value is retained in Terraform state only and does not reflect the appliance. Tracked as MORPH-15806.
 - `visibility` (String) The visibility of the affinity group (public or private).
 

@@ -30,7 +30,7 @@ names the hypervisor a guest runs on.
 
 -> When `servers` is not set it shows as "known after apply" in a plan that changes anything else about the group, even when the membership has not changed. Membership can change outside Terraform, so the provider deliberately does not assume the set it last recorded is still current. Where nothing has actually changed, the apply is a no-op.
 
--> Morpheus ignores `affinity_type` on update, so a change to it replaces the affinity group.
+-> Morpheus ignores `affinity_type` on update, so a change to it replaces the affinity group. When `affinity_type` is omitted at creation, Morpheus creates a `KEEP_SEPARATE` group and the attribute reads back as that value; set it explicitly for a `KEEP_TOGETHER` group.
 
 -> `pool_id` is assigned by Morpheus and cannot be set. It is read-only on this resource.
 
@@ -88,21 +88,20 @@ resource "hpe_morpheus_cluster_affinity_group" "members" {
 ### Optional
 
 - `active` (Boolean) Whether the affinity group is active.
-- `affinity_type` (String) The affinity type. Valid values are KEEP_TOGETHER and KEEP_SEPARATE.
+- `affinity_type` (String) The affinity type. Valid values are KEEP_TOGETHER and KEEP_SEPARATE. Defaults to KEEP_SEPARATE on the appliance when omitted at creation.
 - `description` (String, Deprecated) Deprecated: not backed by the Morpheus API. The value is retained in Terraform state only and will be removed in a future release.
 - `resource_permissions` (Attributes) Resource permissions for group access. (see [below for nested schema](#nestedatt--resource_permissions))
 - `servers` (Set of Number) The compute servers in this affinity group, as the API reports them.
-Set it to make this resource the owner of the group's membership: the
-group is created with these members and every apply re-asserts exactly
-this set, so a server added by other means -- an instance provisioned
-into the group, a node added to one -- plans a correction. Leave it out
-to manage membership one server at a time with
-hpe_morpheus_cluster_affinity_group_member (never both on one group).
-Morpheus 9.1 refuses to create an affinity group with no members: a
-VM-to-VM rule needs this set, and the other shape it accepts -- a
-VM-to-host rule from a VM group and a host group -- is read-only on
-this resource, so against 9.1 a group can only be created with this set
-(the provider refuses such a plan up front on 9.1 and later).
+Set it to own the group's membership: the group is created with these
+members and every later run re-asserts exactly this set, so a server
+added by other means -- an instance provisioned into the group, a node
+added to one -- is removed again. Leave it out to manage membership one
+server at a time with hpe_morpheus_cluster_affinity_group_member (never
+both on one group). Morpheus 9.1 refuses to create an affinity group
+with no members: a VM-to-VM rule needs this set, and the other shape it
+accepts -- a VM-to-host rule from a VM group and a host group -- is
+read-only here, so against 9.1 a group can only be created with this
+set (refused up front on 9.1 and later, before the API is called).
 - `tenant_ids` (Set of Number, Deprecated) Deprecated: has no effect. The Morpheus API rejects tenant assignment on affinity groups and does not apply it, so the value is retained in Terraform state only and does not reflect the appliance. Tracked as MORPH-15806.
 - `visibility` (String) The visibility of the affinity group (public or private).
 
