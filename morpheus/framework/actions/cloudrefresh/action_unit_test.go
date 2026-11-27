@@ -59,7 +59,7 @@ func (f *fakeAppliance) handler(t *testing.T) http.Handler {
 			}
 
 			_ = json.NewEncoder(w).Encode(map[string]any{"zone": map[string]any{
-				"id": 1, "name": "Zodiac", "status": "ok",
+				"id": 1, "name": "Example Cloud", "status": "ok",
 				"statusDate": f.lastSync.Format(time.RFC3339Nano), "lastSync": f.lastSync.Format(time.RFC3339Nano),
 			}})
 		default:
@@ -142,7 +142,7 @@ func TestUnitInvokeRefreshesAndWaitsForTheSync(t *testing.T) {
 	}
 
 	joined := strings.Join(progress, "\n")
-	for _, want := range []string{"cloud 1 (Zodiac): refresh queued, waiting for the sync", "sync finished"} {
+	for _, want := range []string{"cloud 1 (Example Cloud): refresh queued, waiting for the sync", "sync finished"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("progress %q: missing %q", joined, want)
 		}
