@@ -13,9 +13,12 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -135,6 +138,15 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 					boolplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"custom_max_data_storage": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Can be used to enable / disable customizable data (additional) volume sizes. Not set, a new plan has it disabled and an existing plan keeps its current setting.",
+				MarkdownDescription: "Can be used to enable / disable customizable data (additional) volume sizes. Not set, a new plan has it disabled and an existing plan keeps its current setting.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
 			"custom_max_memory": schema.BoolAttribute{
 				Optional:            true,
 				Computed:            true,
@@ -154,6 +166,16 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "Service plan description",
 				MarkdownDescription: "Service plan description",
 			},
+			"editable": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Whether the plan can be changed after it is created; defaults to true. Set on create only (changing it replaces the plan). Morpheus ignores changes to the other properties of a plan that is not editable — except its price sets, permissions, visibility and ranges — so the provider refuses to plan such a change.",
+				MarkdownDescription: "Whether the plan can be changed after it is created; defaults to true. Set on create only (changing it replaces the plan). Morpheus ignores changes to the other properties of a plan that is not editable — except its price sets, permissions, visibility and ranges — so the provider refuses to plan such a change.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+					boolplanmodifier.RequiresReplace(),
+				},
+			},
 			"id": schema.Int64Attribute{
 				Optional:            true,
 				Computed:            true,
@@ -161,6 +183,14 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 				MarkdownDescription: "The ID of the service plan",
 				PlanModifiers: []planmodifier.Int64{
 					int64planmodifier.UseStateForUnknown(),
+				},
+			},
+			"last_updated": schema.StringAttribute{
+				Computed:            true,
+				Description:         "When the service plan was last updated on the appliance.",
+				MarkdownDescription: "When the service plan was last updated on the appliance.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
 			"max_cores": schema.Int64Attribute{
@@ -186,6 +216,15 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 				Computed:            true,
 				Description:         "Max disks allowed",
 				MarkdownDescription: "Max disks allowed",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
+			},
+			"max_gpus": schema.Int64Attribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Max number of GPUs",
+				MarkdownDescription: "Max number of GPUs",
 				PlanModifiers: []planmodifier.Int64{
 					int64planmodifier.UseStateForUnknown(),
 				},
@@ -233,6 +272,46 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "The provision type code of the Morpheus service plan",
 				MarkdownDescription: "The provision type code of the Morpheus service plan",
 			},
+			"region_code": schema.StringAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "The region code of the clouds the plan is offered in, for cloud types whose plans are regional (Amazon, Azure, Alibaba, ...). Not set, the plan is offered in every region. Remove it to clear; a plan that already has a region keeps it when the attribute was never set.",
+				MarkdownDescription: "The region code of the clouds the plan is offered in, for cloud types whose plans are regional (Amazon, Azure, Alibaba, ...). Not set, the plan is offered in every region. Remove it to clear; a plan that already has a region keeps it when the attribute was never set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"resource_permissions": schema.SingleNestedAttribute{
+				Attributes: map[string]schema.Attribute{
+					"all": schema.BoolAttribute{
+						Optional:            true,
+						Computed:            true,
+						Description:         "Offer the plan in every group. Defaults to false when the block is set.",
+						MarkdownDescription: "Offer the plan in every group. Defaults to false when the block is set.",
+						Default:             booldefault.StaticBool(false),
+					},
+					"group_ids": schema.SetAttribute{
+						ElementType:         types.Int64Type,
+						Optional:            true,
+						Computed:            true,
+						Description:         "The IDs of the groups the plan is offered in when `all` is false. Defaults to none.",
+						MarkdownDescription: "The IDs of the groups the plan is offered in when `all` is false. Defaults to none.",
+						Default:             setdefault.StaticValue(types.SetValueMust(types.Int64Type, []attr.Value{})),
+					},
+				},
+				CustomType: ResourcePermissionsType{
+					ObjectType: types.ObjectType{
+						AttrTypes: ResourcePermissionsValue{}.AttributeTypes(ctx),
+					},
+				},
+				Optional:            true,
+				Computed:            true,
+				Description:         "The groups the plan is offered in for provisioning and reconfiguring. Not set, the plan is offered in every group (`all = true`). Set `all = true`, or `group_ids`; an empty block offers the plan in no group. Removing the block keeps the current setting.",
+				MarkdownDescription: "The groups the plan is offered in for provisioning and reconfiguring. Not set, the plan is offered in every group (`all = true`). Set `all = true`, or `group_ids`; an empty block offers the plan in no group. Removing the block keeps the current setting.",
+				PlanModifiers: []planmodifier.Object{
+					objectplanmodifier.UseStateForUnknown(),
+				},
+			},
 			"sort_order": schema.Int64Attribute{
 				Optional:            true,
 				Computed:            true,
@@ -255,32 +334,62 @@ func ServicePlanResourceSchema(ctx context.Context) schema.Schema {
 				},
 				Default: stringdefault.StaticString("gb"),
 			},
+			"tenant_ids": schema.SetAttribute{
+				ElementType:         types.Int64Type,
+				Optional:            true,
+				Computed:            true,
+				Description:         "The IDs of the tenants that can see the plan when `visibility` is `private` (a public plan is visible to every tenant). The tenant the provider is signed in as always can and is not listed. Remove it to clear. Master tenant only: Morpheus does not report a plan's tenants to any other tenant, so the provider refuses it there.",
+				MarkdownDescription: "The IDs of the tenants that can see the plan when `visibility` is `private` (a public plan is visible to every tenant). The tenant the provider is signed in as always can and is not listed. Remove it to clear. Master tenant only: Morpheus does not report a plan's tenants to any other tenant, so the provider refuses it there.",
+				PlanModifiers: []planmodifier.Set{
+					setplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"visibility": schema.StringAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Who can see the plan: `public` (every tenant) or `private` (the owning tenant and `tenant_ids`). Defaults to `public`; a plan created by a sub-tenant is always `private`.",
+				MarkdownDescription: "Who can see the plan: `public` (every tenant) or `private` (the owning tenant and `tenant_ids`). Defaults to `public`; a plan created by a sub-tenant is always `private`.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+				Validators: []validator.String{
+					stringvalidator.OneOf("public", "private"),
+				},
+			},
 		},
 	}
 }
 
 type ServicePlanModel struct {
-	AddVolumes        types.Bool        `tfsdk:"add_volumes"`
-	Code              types.String      `tfsdk:"code"`
-	ConfigRanges      ConfigRangesValue `tfsdk:"config_ranges"`
-	CoresPerSocket    types.Int64       `tfsdk:"cores_per_socket"`
-	CustomCores       types.Bool        `tfsdk:"custom_cores"`
-	CustomCpu         types.Bool        `tfsdk:"custom_cpu"`
-	CustomMaxMemory   types.Bool        `tfsdk:"custom_max_memory"`
-	CustomMaxStorage  types.Bool        `tfsdk:"custom_max_storage"`
-	Description       types.String      `tfsdk:"description"`
-	Id                types.Int64       `tfsdk:"id"`
-	MaxCores          types.Int64       `tfsdk:"max_cores"`
-	MaxCpu            types.Int64       `tfsdk:"max_cpu"`
-	MaxDisks          types.Int64       `tfsdk:"max_disks"`
-	MaxMemory         types.Int64       `tfsdk:"max_memory"`
-	MaxStorage        types.Int64       `tfsdk:"max_storage"`
-	MemorySizeType    types.String      `tfsdk:"memory_size_type"`
-	Name              types.String      `tfsdk:"name"`
-	PriceSetIds       types.Set         `tfsdk:"price_set_ids"`
-	ProvisionTypeCode types.String      `tfsdk:"provision_type_code"`
-	SortOrder         types.Int64       `tfsdk:"sort_order"`
-	StorageSizeType   types.String      `tfsdk:"storage_size_type"`
+	AddVolumes           types.Bool               `tfsdk:"add_volumes"`
+	Code                 types.String             `tfsdk:"code"`
+	ConfigRanges         ConfigRangesValue        `tfsdk:"config_ranges"`
+	CoresPerSocket       types.Int64              `tfsdk:"cores_per_socket"`
+	CustomCores          types.Bool               `tfsdk:"custom_cores"`
+	CustomCpu            types.Bool               `tfsdk:"custom_cpu"`
+	CustomMaxDataStorage types.Bool               `tfsdk:"custom_max_data_storage"`
+	CustomMaxMemory      types.Bool               `tfsdk:"custom_max_memory"`
+	CustomMaxStorage     types.Bool               `tfsdk:"custom_max_storage"`
+	Description          types.String             `tfsdk:"description"`
+	Editable             types.Bool               `tfsdk:"editable"`
+	Id                   types.Int64              `tfsdk:"id"`
+	LastUpdated          types.String             `tfsdk:"last_updated"`
+	MaxCores             types.Int64              `tfsdk:"max_cores"`
+	MaxCpu               types.Int64              `tfsdk:"max_cpu"`
+	MaxDisks             types.Int64              `tfsdk:"max_disks"`
+	MaxGpus              types.Int64              `tfsdk:"max_gpus"`
+	MaxMemory            types.Int64              `tfsdk:"max_memory"`
+	MaxStorage           types.Int64              `tfsdk:"max_storage"`
+	MemorySizeType       types.String             `tfsdk:"memory_size_type"`
+	Name                 types.String             `tfsdk:"name"`
+	PriceSetIds          types.Set                `tfsdk:"price_set_ids"`
+	ProvisionTypeCode    types.String             `tfsdk:"provision_type_code"`
+	RegionCode           types.String             `tfsdk:"region_code"`
+	ResourcePermissions  ResourcePermissionsValue `tfsdk:"resource_permissions"`
+	SortOrder            types.Int64              `tfsdk:"sort_order"`
+	StorageSizeType      types.String             `tfsdk:"storage_size_type"`
+	TenantIds            types.Set                `tfsdk:"tenant_ids"`
+	Visibility           types.String             `tfsdk:"visibility"`
 }
 
 var _ basetypes.ObjectTypable = ConfigRangesType{}
@@ -1203,5 +1312,415 @@ func (v ConfigRangesValue) AttributeTypes(ctx context.Context) map[string]attr.T
 		"min_per_disk_size":    basetypes.Int64Type{},
 		"min_sockets":          basetypes.Int64Type{},
 		"min_storage":          basetypes.Int64Type{},
+	}
+}
+
+var _ basetypes.ObjectTypable = ResourcePermissionsType{}
+
+type ResourcePermissionsType struct {
+	basetypes.ObjectType
+}
+
+func (t ResourcePermissionsType) Equal(o attr.Type) bool {
+	other, ok := o.(ResourcePermissionsType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t ResourcePermissionsType) String() string {
+	return "ResourcePermissionsType"
+}
+
+func (t ResourcePermissionsType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewResourcePermissionsValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewResourcePermissionsValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	allAttribute, ok := attributes["all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`all is missing from object`)
+
+		return nil, diags
+	}
+
+	allVal, ok := allAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`all expected to be basetypes.BoolValue, was: %T`, allAttribute))
+	}
+
+	groupIdsAttribute, ok := attributes["group_ids"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`group_ids is missing from object`)
+
+		return nil, diags
+	}
+
+	groupIdsVal, ok := groupIdsAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`group_ids expected to be basetypes.SetValue, was: %T`, groupIdsAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return ResourcePermissionsValue{
+		All:      allVal,
+		GroupIds: groupIdsVal,
+		state:    attr.ValueStateKnown,
+	}, diags
+}
+
+func NewResourcePermissionsValueNull() ResourcePermissionsValue {
+	return ResourcePermissionsValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewResourcePermissionsValueUnknown() ResourcePermissionsValue {
+	return ResourcePermissionsValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewResourcePermissionsValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (ResourcePermissionsValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing ResourcePermissionsValue Attribute Value",
+				"While creating a ResourcePermissionsValue value, a missing attribute value was detected. "+
+					"A ResourcePermissionsValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ResourcePermissionsValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid ResourcePermissionsValue Attribute Type",
+				"While creating a ResourcePermissionsValue value, an invalid attribute value was detected. "+
+					"A ResourcePermissionsValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ResourcePermissionsValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("ResourcePermissionsValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra ResourcePermissionsValue Attribute Value",
+				"While creating a ResourcePermissionsValue value, an extra attribute value was detected. "+
+					"A ResourcePermissionsValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra ResourcePermissionsValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewResourcePermissionsValueUnknown(), diags
+	}
+
+	allAttribute, ok := attributes["all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`all is missing from object`)
+
+		return NewResourcePermissionsValueUnknown(), diags
+	}
+
+	allVal, ok := allAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`all expected to be basetypes.BoolValue, was: %T`, allAttribute))
+	}
+
+	groupIdsAttribute, ok := attributes["group_ids"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`group_ids is missing from object`)
+
+		return NewResourcePermissionsValueUnknown(), diags
+	}
+
+	groupIdsVal, ok := groupIdsAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`group_ids expected to be basetypes.SetValue, was: %T`, groupIdsAttribute))
+	}
+
+	if diags.HasError() {
+		return NewResourcePermissionsValueUnknown(), diags
+	}
+
+	return ResourcePermissionsValue{
+		All:      allVal,
+		GroupIds: groupIdsVal,
+		state:    attr.ValueStateKnown,
+	}, diags
+}
+
+func NewResourcePermissionsValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) ResourcePermissionsValue {
+	object, diags := NewResourcePermissionsValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewResourcePermissionsValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t ResourcePermissionsType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewResourcePermissionsValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewResourcePermissionsValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewResourcePermissionsValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewResourcePermissionsValueMust(ResourcePermissionsValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t ResourcePermissionsType) ValueType(ctx context.Context) attr.Value {
+	return ResourcePermissionsValue{}
+}
+
+var _ basetypes.ObjectValuable = ResourcePermissionsValue{}
+
+type ResourcePermissionsValue struct {
+	All      basetypes.BoolValue `tfsdk:"all"`
+	GroupIds basetypes.SetValue  `tfsdk:"group_ids"`
+	state    attr.ValueState
+}
+
+func (v ResourcePermissionsValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 2)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["all"] = basetypes.BoolType{}.TerraformType(ctx)
+	attrTypes["group_ids"] = basetypes.SetType{
+		ElemType: types.Int64Type,
+	}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 2)
+
+		val, err = v.All.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["all"] = val
+
+		val, err = v.GroupIds.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["group_ids"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v ResourcePermissionsValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v ResourcePermissionsValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v ResourcePermissionsValue) String() string {
+	return "ResourcePermissionsValue"
+}
+
+func (v ResourcePermissionsValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	var groupIdsVal basetypes.SetValue
+	switch {
+	case v.GroupIds.IsUnknown():
+		groupIdsVal = types.SetUnknown(types.Int64Type)
+	case v.GroupIds.IsNull():
+		groupIdsVal = types.SetNull(types.Int64Type)
+	default:
+		var d diag.Diagnostics
+		groupIdsVal, d = types.SetValue(types.Int64Type, v.GroupIds.Elements())
+		diags.Append(d...)
+	}
+
+	if diags.HasError() {
+		return types.ObjectUnknown(map[string]attr.Type{
+			"all": basetypes.BoolType{},
+			"group_ids": basetypes.SetType{
+				ElemType: types.Int64Type,
+			},
+		}), diags
+	}
+
+	attributeTypes := map[string]attr.Type{
+		"all": basetypes.BoolType{},
+		"group_ids": basetypes.SetType{
+			ElemType: types.Int64Type,
+		},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"all":       v.All,
+			"group_ids": groupIdsVal,
+		})
+
+	return objVal, diags
+}
+
+func (v ResourcePermissionsValue) Equal(o attr.Value) bool {
+	other, ok := o.(ResourcePermissionsValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.All.Equal(other.All) {
+		return false
+	}
+
+	if !v.GroupIds.Equal(other.GroupIds) {
+		return false
+	}
+
+	return true
+}
+
+func (v ResourcePermissionsValue) Type(ctx context.Context) attr.Type {
+	return ResourcePermissionsType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v ResourcePermissionsValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"all": basetypes.BoolType{},
+		"group_ids": basetypes.SetType{
+			ElemType: types.Int64Type,
+		},
 	}
 }

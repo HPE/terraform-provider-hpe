@@ -1,0 +1,16 @@
+# A plan only one tenant can see, offered in one group. The owning tenant
+# always sees its own plans and is not listed in tenant_ids.
+resource "hpe_morpheus_service_plan" "scoped" {
+  name                = "{{.Name}}"
+  code                = "{{.Code}}"
+  provision_type_code = "{{.ProvisionTypeCode}}"
+  max_memory          = {{.MaxMemory}}
+  max_storage         = {{.MaxStorage}}
+  cores_per_socket    = 1
+
+  visibility = "private"
+  tenant_ids = [hpe_morpheus_tenant.customer.id]
+  resource_permissions = {
+    group_ids = [hpe_morpheus_group.customer.id]
+  }
+}

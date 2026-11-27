@@ -20,7 +20,7 @@ var _ MappedNullable = &AddServicePlansRequestServicePlanPermissionsTenantPermis
 
 // AddServicePlansRequestServicePlanPermissionsTenantPermissions struct for AddServicePlansRequestServicePlanPermissionsTenantPermissions
 type AddServicePlansRequestServicePlanPermissionsTenantPermissions struct {
-	// List of tenant ID's with permission to view servicePlan when visibility is private.
+	// The tenants that can see the plan when `visibility` is `private`. The response lists the tenants, the owning tenant included, to master-tenant callers only.
 	Accounts             []int64                `json:"accounts,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }

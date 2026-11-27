@@ -222,6 +222,34 @@ schedule from Terraform: an operational workflow of a script task and an email t
 an execute schedule, with the script's output reaching the email through the workflow's task
 results.
 
+### `hpe_morpheus_service_plan`: visibility, permissions and the remaining plan settings (MORPH-21065)
+
+A plan can now be made private and scoped from Terraform:
+
+- **`visibility`** (`public`, the default, or `private`) and **`tenant_ids`**, the tenants that can see a
+  private plan (the tenant the provider is signed in as always can and is not listed; removing the
+  attribute clears them). `tenant_ids` is for the master tenant: Morpheus does not report a plan's
+  tenants to any other tenant, so the provider refuses it there at plan time.
+- **`resource_permissions`** — the groups the plan is offered in for provisioning and reconfiguring:
+  `all = true` (the default when not set) or `group_ids`.
+- **`region_code`** (cleared when removed), **`max_gpus`** and **`custom_max_data_storage`**. A plan
+  that already has a region or customizable data volumes, imported or managed from before these
+  attributes existed, keeps them when the configuration does not set them.
+- **Removal after import or upgrade.** A plan imported, or last applied by an earlier release, with a
+  configuration that sets `region_code`, `tenant_ids`, `max_disks` or `price_set_ids` shows one
+  in-place update on the first plan afterwards.
+  When the configuration matches the plan as imported, the update re-sends the values the plan already
+  has and none of the settings this resource manages change; when it differs, the update applies the
+  differences. Either
+  way it records what the configuration sets, so that removing one of them later clears it. Before,
+  such a removal was planned as no change and the value stayed on the appliance (a removed tenant kept
+  its access to the plan).
+- **`last_updated`** — read-only: when the plan was last updated on the appliance. It shows as known
+  after apply in any plan that updates the service plan.
+- **`editable`** — set on create only (changing it replaces the plan). A plan created with
+  `editable = false` is locked on the appliance; the provider refuses to plan a change Morpheus would
+  ignore and says which attributes are locked.
+
 ### `hpe_morpheus_image`: synced and system images are found by name
 
 A lookup by `name` sent no image filter, so the API applied its own default and considered only

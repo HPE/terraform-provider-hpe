@@ -4,6 +4,7 @@ package serviceplan_test
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -11,7 +12,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/group"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/role"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/tenant"
 	"github.com/HPE/terraform-provider-hpe/morpheus/testhelpers"
 	"github.com/HPE/terraform-provider-hpe/morpheus/testhelpers/capabilities"
 	"github.com/HPE/terraform-provider-hpe/provider"
@@ -466,6 +473,169 @@ func TestAccMorpheusServicePlanResourceExampleOk(t *testing.T) {
 				ImportStateVerify: true, // Check state post import
 				ResourceName:      "hpe_morpheus_service_plan.example_service_plan",
 				Check:             checkFn,
+			},
+		},
+	})
+}
+
+// TestAccMorpheusServicePlanResourcePermissionsOk creates a private plan
+// scoped to one tenant and one group (MORPH-21065), with a region code, a GPU
+// limit and customizable data volumes; checks the plan is clean and the plan
+// imports; opens it up (public, every group, tenants and region cleared);
+// then recreates it as not editable and checks a change to a locked
+// attribute is refused while a permission change is not.
+func TestAccMorpheusServicePlanResourcePermissionsOk(t *testing.T) {
+	defer testhelpers.RecordResult(t)
+	capabilities.MustHaveOrSkip(t, capabilities.All)
+
+	if testing.Short() {
+		t.Skip("Skipping slow test in short mode")
+	}
+
+	name := acctest.RandomWithPrefix(t.Name())
+	code := strings.ToLower(name)
+	const rn = "hpe_morpheus_service_plan.scoped"
+
+	// A tenant (with the tenant role it needs) and a group to scope the plan to.
+	roleConfig, err := role.RenderRoleTenantConfig(t, map[string]string{"Name": name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The subdomain is limited to 63 characters.
+	tenantConfig, err := tenant.RenderTenantConfig(t, map[string]string{
+		"Name":       name,
+		"Subdomain":  acctest.RandomWithPrefix("tf-plan"),
+		"BaseRoleId": "hpe_morpheus_role.example.id",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	groupConfig, err := group.RenderGroupConfig(t, map[string]string{"Name": name, "Code": code})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deps := testhelpers.ProviderBlock() + roleConfig + tenantConfig + groupConfig
+
+	plan := func(extra string) string {
+		return deps + `
+resource "hpe_morpheus_service_plan" "scoped" {
+  name                = "` + name + `"
+  code                = "` + code + `"
+  provision_type_code = "arm"
+  max_memory          = 4294967296
+  max_storage         = 536870912
+  cores_per_socket    = 1
+` + extra + `
+}
+`
+	}
+
+	scoped := `  visibility              = "private"
+  tenant_ids              = [hpe_morpheus_tenant.example.id]
+  resource_permissions    = { group_ids = [hpe_morpheus_group.example.id] }
+  region_code             = "eu-north-1"
+  max_gpus                = 2
+  custom_max_data_storage = true`
+
+	opened := `  visibility           = "public"
+  resource_permissions = { all = true }
+  max_gpus             = 4`
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: plan(scoped),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(rn, "visibility", "private"),
+					resource.TestCheckResourceAttr(rn, "tenant_ids.#", "1"),
+					resource.TestCheckTypeSetElemAttrPair(rn, "tenant_ids.*", "hpe_morpheus_tenant.example", "id"),
+					resource.TestCheckResourceAttr(rn, "resource_permissions.all", "false"),
+					resource.TestCheckResourceAttr(rn, "resource_permissions.group_ids.#", "1"),
+					resource.TestCheckTypeSetElemAttrPair(rn, "resource_permissions.group_ids.*", "hpe_morpheus_group.example", "id"),
+					resource.TestCheckResourceAttr(rn, "region_code", "eu-north-1"),
+					resource.TestCheckResourceAttr(rn, "max_gpus", "2"),
+					resource.TestCheckResourceAttr(rn, "custom_max_data_storage", "true"),
+					resource.TestCheckResourceAttr(rn, "editable", "true"),
+				),
+			},
+			{
+				Config:   plan(scoped),
+				PlanOnly: true,
+			},
+			{
+				ResourceName:      rn,
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				// Public, every group; the tenants and the region code are
+				// removed from the configuration and cleared on the appliance.
+				Config: plan(opened),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionUpdate),
+						plancheck.ExpectKnownValue(rn, tfjsonpath.New("tenant_ids"), knownvalue.Null()),
+						plancheck.ExpectKnownValue(rn, tfjsonpath.New("region_code"), knownvalue.Null()),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(rn, "visibility", "public"),
+					resource.TestCheckNoResourceAttr(rn, "tenant_ids.#"),
+					resource.TestCheckNoResourceAttr(rn, "region_code"),
+					resource.TestCheckResourceAttr(rn, "resource_permissions.all", "true"),
+					resource.TestCheckResourceAttr(rn, "resource_permissions.group_ids.#", "0"),
+					resource.TestCheckResourceAttr(rn, "max_gpus", "4"),
+				),
+			},
+			{
+				Config:   plan(opened),
+				PlanOnly: true,
+			},
+			{
+				// Not editable: set on create only, so the plan is replaced.
+				Config: plan(opened + "\n  editable = false"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionReplace),
+					},
+				},
+				Check: resource.TestCheckResourceAttr(rn, "editable", "false"),
+			},
+			{
+				// A change Morpheus would ignore is refused at plan time...
+				Config:      plan(opened + "\n  editable = false\n  description = \"ignored\""),
+				ExpectError: regexp.MustCompile(`service plan is not editable`),
+			},
+			{
+				// ...while the permissions can still change.
+				Config: plan(`  visibility           = "private"
+  resource_permissions = { all = true }
+  max_gpus             = 4
+  editable             = false`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.TestCheckResourceAttr(rn, "visibility", "private"),
+			},
+			{
+				// Making the plan editable replaces it, so a locked attribute
+				// can change in the same apply.
+				Config: plan(opened + "\n  editable = true\n  description = \"replaced\""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionReplace),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(rn, "editable", "true"),
+					resource.TestCheckResourceAttr(rn, "description", "replaced"),
+				),
 			},
 		},
 	})

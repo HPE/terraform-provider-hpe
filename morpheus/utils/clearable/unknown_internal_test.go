@@ -4,9 +4,11 @@ package clearable
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -16,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
@@ -61,6 +64,9 @@ func unknownSchema() schema.Schema {
 				Attributes: map[string]schema.Attribute{
 					"id": schema.StringAttribute{Computed: true},
 				},
+				// A custom type, as the generated nested attributes have: the
+				// plan accepts only its value type, not a basetypes.ObjectValue.
+				CustomType: ownerObjectType{ObjectType: types.ObjectType{AttrTypes: map[string]attr.Type{"id": types.StringType}}},
 			},
 			"tags": schema.SetNestedAttribute{
 				Optional: true,
@@ -77,6 +83,50 @@ func unknownSchema() schema.Schema {
 			},
 		},
 	}
+}
+
+// ownerObjectType and ownerObjectValue are the minimum of a generated custom
+// object type: a type whose values are its own value type.
+type ownerObjectType struct{ basetypes.ObjectType }
+
+func (t ownerObjectType) Equal(o attr.Type) bool {
+	other, ok := o.(ownerObjectType)
+
+	return ok && t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t ownerObjectType) String() string { return "ownerObjectType" }
+
+func (t ownerObjectType) ValueFromObject(_ context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	return ownerObjectValue{ObjectValue: in}, nil
+}
+
+func (t ownerObjectType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	v, err := t.ObjectType.ValueFromTerraform(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	obj, ok := v.(basetypes.ObjectValue)
+	if !ok {
+		return nil, fmt.Errorf("unexpected %T from ObjectType.ValueFromTerraform", v)
+	}
+
+	return ownerObjectValue{ObjectValue: obj}, nil
+}
+
+func (t ownerObjectType) ValueType(context.Context) attr.Value { return ownerObjectValue{} }
+
+type ownerObjectValue struct{ basetypes.ObjectValue }
+
+func (v ownerObjectValue) Type(context.Context) attr.Type {
+	return ownerObjectType{ObjectType: types.ObjectType{AttrTypes: map[string]attr.Type{"id": types.StringType}}}
+}
+
+func (v ownerObjectValue) Equal(o attr.Value) bool {
+	other, ok := o.(ownerObjectValue)
+
+	return ok && v.ObjectValue.Equal(other.ObjectValue)
 }
 
 var (

@@ -184,6 +184,18 @@ func getServicePlanAsState(
 		state.ProvisionTypeCode = convert.StrToType(sp.ServicePlan.ProvisionType.Code)
 	}
 
+	state.Visibility = convert.StrToType(sp.ServicePlan.Visibility)
+	state.RegionCode = convert.StrToType(sp.ServicePlan.RegionCode.Get())
+	state.Editable = convert.BoolToType(sp.ServicePlan.Editable)
+	state.MaxGpus = convert.Int64ToType(sp.ServicePlan.MaxGpus.Get())
+	state.CustomMaxDataStorage = convert.BoolToType(sp.ServicePlan.CustomMaxDataStorage.Get())
+	state.LastUpdated = convert.TimeToType(sp.ServicePlan.LastUpdated)
+
+	diags.Append(readPermissions(ctx, &state, sp.ServicePlan.Permissions)...)
+	if diags.HasError() {
+		return state, false, diags
+	}
+
 	return state, true, diags
 }
 
@@ -330,6 +342,27 @@ func setOptionalScalarsInCreate(
 
 	if !plan.SortOrder.IsNull() && !plan.SortOrder.IsUnknown() {
 		addServicePlan.SortOrder = plan.SortOrder.ValueInt64Pointer()
+	}
+
+	if !plan.Visibility.IsNull() && !plan.Visibility.IsUnknown() {
+		addServicePlan.Visibility = plan.Visibility.ValueStringPointer()
+	}
+
+	if !plan.RegionCode.IsNull() && !plan.RegionCode.IsUnknown() {
+		addServicePlan.RegionCode = plan.RegionCode.ValueStringPointer()
+	}
+
+	// Set on create only: an update does not bind it.
+	if !plan.Editable.IsNull() && !plan.Editable.IsUnknown() {
+		addServicePlan.Editable = plan.Editable.ValueBoolPointer()
+	}
+
+	if !plan.MaxGpus.IsNull() && !plan.MaxGpus.IsUnknown() {
+		addServicePlan.MaxGpus = plan.MaxGpus.ValueInt64Pointer()
+	}
+
+	if !plan.CustomMaxDataStorage.IsNull() && !plan.CustomMaxDataStorage.IsUnknown() {
+		addServicePlan.CustomMaxDataStorage = plan.CustomMaxDataStorage.ValueBoolPointer()
 	}
 }
 
@@ -611,6 +644,13 @@ func (r *Resource) Create(
 		return
 	}
 
+	perms, pdiags := permissionsForCreate(ctx, plan)
+	resp.Diagnostics.Append(pdiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	addServicePlan.Permissions = perms
+
 	addServicePlanRequest := &sdk.AddServicePlansRequest{ServicePlan: *addServicePlan}
 
 	servicePlan, hresp, err := client.ServicePlansAPI.AddServicePlans(
@@ -667,6 +707,8 @@ func (r *Resource) Create(
 
 		return
 	}
+
+	state.TenantIds = keepEmptyShape(ctx, plan.TenantIds, state.TenantIds)
 
 	resp.Diagnostics.Append(clearable.Record(ctx, req.Config, resp.Private, clearableAttributes)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -766,6 +808,21 @@ func (r *Resource) Update(
 		servicePlan.SortOrder = plan.SortOrder.ValueInt64Pointer()
 	}
 
+	if !plan.Visibility.IsNull() && !plan.Visibility.IsUnknown() {
+		servicePlan.Visibility = plan.Visibility.ValueStringPointer()
+	}
+
+	// Sent when known, null when being cleared, not sent otherwise.
+	clearable.NullableString(pending, "region_code", plan.RegionCode, &servicePlan.RegionCode)
+
+	if !plan.MaxGpus.IsNull() && !plan.MaxGpus.IsUnknown() {
+		servicePlan.MaxGpus = plan.MaxGpus.ValueInt64Pointer()
+	}
+
+	if !plan.CustomMaxDataStorage.IsNull() && !plan.CustomMaxDataStorage.IsUnknown() {
+		servicePlan.CustomMaxDataStorage = plan.CustomMaxDataStorage.ValueBoolPointer()
+	}
+
 	// The planned price sets when known; an empty list — every price set
 	// removed — when the attribute is being cleared.
 	priceSetIDs, sendPriceSets, psdiags := pending.Int64s(ctx, "price_set_ids", plan.PriceSetIds)
@@ -791,6 +848,14 @@ func (r *Resource) Update(
 
 		return
 	}
+
+	// The tenants and the group permissions; see permissions.go.
+	perms, permdiags := permissionsForUpdate(ctx, plan, pending, currentGroupPermissions(client, id))
+	resp.Diagnostics.Append(permdiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	servicePlan.Permissions = perms
 
 	if err := setConfigInUpdate(ctx, client, &plan, servicePlan); err != nil {
 		resp.Diagnostics.AddError("update service plan resource", fmt.Sprintf("service plan %d: %s", id, err.Error()))
@@ -845,6 +910,8 @@ func (r *Resource) Update(
 		return
 	}
 
+	updatedState.TenantIds = keepEmptyShape(ctx, plan.TenantIds, updatedState.TenantIds)
+
 	resp.Diagnostics.Append(clearable.Record(ctx, req.Config, resp.Private, clearableAttributes)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &updatedState)...)
 }
@@ -887,6 +954,8 @@ func (r *Resource) Read(
 
 		return
 	}
+
+	state.TenantIds = keepEmptyShape(ctx, plan.TenantIds, state.TenantIds)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
