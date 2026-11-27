@@ -61,6 +61,14 @@ display name differs from its name. `hpe_morpheus_instances` with a `filter` on 
 
 ## Improvements
 
+### `hpe_morpheus_setting_guidance` data source
+
+New: reads the appliance's guidance settings — the thresholds the guidance discovery uses for its
+power (shutdown) and right-size (CPU and memory) recommendations — as a singleton with no arguments.
+The attributes are those of the `hpe_morpheus_setting_guidance` resource, read-only, so a
+configuration that does not manage the thresholds can still act on them. Reading them needs the
+same *Guidance Settings* role permission as writing them.
+
 ### `hpe_morpheus_cluster`: register an existing Kubernetes cluster (MORPH-20060)
 
 The new `config_external_kubernetes` block registers an already-running Kubernetes cluster with the

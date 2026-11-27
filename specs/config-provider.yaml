@@ -1921,3 +1921,7 @@ data_sources:
     read:
       path: /api/clusters/{clusterId}/available-nics
       method: GET
+  setting_guidance:
+    read:
+      path: /api/guidance-settings
+      method: GET

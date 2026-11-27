@@ -1,0 +1,20 @@
+setting_guidance:
+  description: |-
+    Reads the Morpheus guidance settings — the thresholds the guidance discovery uses for its power
+    (shutdown) and right-size (CPU and memory) recommendations. A singleton: the appliance has one set
+    of guidance settings, so the data source takes no arguments. The attributes are those of the
+    `hpe_morpheus_setting_guidance` resource, read-only.
+  # GET /api/guidance-settings returns {guidanceSettings: {...}} with the eight
+  # thresholds (components/schemas/guidanceSettings.yaml). The wrapper is
+  # unnested and the fields take the resource's attribute names, so a value
+  # read here is the value written there.
+  moves:
+    - guidance_settings: ""                                                        # unnest wrapper
+    - cpu_avg_cutoff_power: power_settings_average_cpu                             # (components/schemas/guidanceSettings.yaml cpuAvgCutoffPower)
+    - cpu_max_cutoff_power: power_settings_maximum_cpu                             # (cpuMaxCutoffPower)
+    - network_cutoff_power: power_settings_network_threshold                       # (networkCutoffPower)
+    - cpu_up_avg_standard_cutoff_right_size: cpu_upsize_average_cpu                # (cpuUpAvgStandardCutoffRightSize)
+    - cpu_up_max_standard_cutoff_right_size: cpu_upsize_maximum_cpu                # (cpuUpMaxStandardCutoffRightSize)
+    - memory_up_avg_standard_cutoff_right_size: memory_upsize_minimum_free_memory  # (memoryUpAvgStandardCutoffRightSize)
+    - memory_down_avg_standard_cutoff_right_size: memory_downsize_average_free_memory # (memoryDownAvgStandardCutoffRightSize)
+    - memory_down_max_standard_cutoff_right_size: memory_downsize_maximum_free_memory # (memoryDownMaxStandardCutoffRightSize)

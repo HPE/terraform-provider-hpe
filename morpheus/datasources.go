@@ -67,6 +67,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/securitygroup"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/securitygroups"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/serviceplan"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/settingguidance"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/storageserver"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/storageservers"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/storagevolume"
@@ -231,5 +232,6 @@ func (p *MorpheusProvider) DataSources(
 		virtualswitch.NewDataSource,
 		virtualswitches.NewDataSource,
 		clusteravailablenics.NewDataSource,
+		settingguidance.NewDataSource,
 	}
 }
