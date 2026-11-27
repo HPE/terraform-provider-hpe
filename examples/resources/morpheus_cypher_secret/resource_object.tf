@@ -6,8 +6,13 @@ resource "hpe_morpheus_cypher_secret" "tf_example_cypher_secret_object" {
   key = "apicredentials"
   value_json_wo = jsonencode({
     username = "svc-account"
-    password = "password123"
+    password = var.api_password
     port     = 8443
   })
   ttl = 86400
+}
+
+variable "api_password" {
+  type      = string
+  sensitive = true
 }

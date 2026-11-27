@@ -23,6 +23,10 @@ import (
 
 const addr = "hpe_morpheus_cypher_secret.test"
 
+// rejectedPath is where the configurations that are refused at plan time
+// would be written; nothing is ever created under it.
+const rejectedPath = "TestAccMorpheusCypherSecret"
+
 func secretConfig(key, valueAttr, value string, ttl int) string {
 	ttlLine := ""
 	if ttl >= 0 {
@@ -199,40 +203,40 @@ func TestAccMorpheusCypherSecretOneValue(t *testing.T) {
 		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
 		Steps: []resource.TestStep{
 			{
-				Config: testhelpers.ProviderBlock() + `
+				Config: testhelpers.ProviderBlock() + fmt.Sprintf(`
 resource "hpe_morpheus_cypher_secret" "test" {
-  key = "TestAccMorpheusCypherSecret/none"
+  key = %q
 }
-`,
+`, rejectedPath+"/none"),
 				ExpectError: regexp.MustCompile(`Missing secret value`),
 			},
 			{
-				Config: testhelpers.ProviderBlock() + `
+				Config: testhelpers.ProviderBlock() + fmt.Sprintf(`
 resource "hpe_morpheus_cypher_secret" "test" {
-  key      = "TestAccMorpheusCypherSecret/both"
+  key      = %q
   value    = "a"
   value_wo = "b"
 }
-`,
+`, rejectedPath+"/both"),
 				ExpectError: regexp.MustCompile(`Conflicting secret values`),
 			},
 			{
-				Config: testhelpers.ProviderBlock() + `
+				Config: testhelpers.ProviderBlock() + fmt.Sprintf(`
 resource "hpe_morpheus_cypher_secret" "test" {
-  key        = "TestAccMorpheusCypherSecret/both-kinds"
+  key        = %q
   value      = "a"
   value_json = jsonencode({ a = 1 })
 }
-`,
+`, rejectedPath+"/both-kinds"),
 				ExpectError: regexp.MustCompile(`Conflicting secret values`),
 			},
 			{
-				Config: testhelpers.ProviderBlock() + `
+				Config: testhelpers.ProviderBlock() + fmt.Sprintf(`
 resource "hpe_morpheus_cypher_secret" "test" {
-  key           = "TestAccMorpheusCypherSecret/not-an-object"
+  key           = %q
   value_json_wo = jsonencode(["a"])
 }
-`,
+`, rejectedPath+"/not-an-object"),
 				ExpectError: regexp.MustCompile(`must be a JSON object`),
 			},
 		},
