@@ -5,6 +5,7 @@ package group
 import (
 	"context"
 
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -15,6 +16,11 @@ import (
 func GroupResourceSchema(ctx context.Context) schema.Schema {
 	return schema.Schema{
 		Attributes: map[string]schema.Attribute{
+			"change_management_integration_id": schema.Int64Attribute{
+				Optional:            true,
+				Description:         "The ID of the change management integration that approves changes to the group's instances. Remove it to clear.",
+				MarkdownDescription: "The ID of the change management integration that approves changes to the group's instances. Remove it to clear.",
+			},
 			"cloud_ids": schema.ListAttribute{
 				ElementType:         types.Int64Type,
 				Optional:            true,
@@ -22,10 +28,34 @@ func GroupResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "List of cloud ids to add to the group",
 				MarkdownDescription: "List of cloud ids to add to the group",
 			},
+			"cmdb_discovery": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Whether instances discovered in the group's clouds are also recorded in the CMDB integration. When not set, a new group has it off and an existing group keeps its current setting.",
+				MarkdownDescription: "Whether instances discovered in the group's clouds are also recorded in the CMDB integration. When not set, a new group has it off and an existing group keeps its current setting.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"cmdb_integration_id": schema.Int64Attribute{
+				Optional:            true,
+				Description:         "The ID of the CMDB integration (for example ServiceNow) the group's instances are recorded in. Remove it to clear.",
+				MarkdownDescription: "The ID of the CMDB integration (for example ServiceNow) the group's instances are recorded in. Remove it to clear.",
+			},
 			"code": schema.StringAttribute{
 				Optional:            true,
 				Description:         "Optional code for use with policies",
 				MarkdownDescription: "Optional code for use with policies",
+			},
+			"config_management_integration_id": schema.Int64Attribute{
+				Optional:            true,
+				Description:         "The ID of the configuration management integration (Ansible, Chef, Puppet, Salt, …) applied to the group's instances. Remove it to clear.",
+				MarkdownDescription: "The ID of the configuration management integration (Ansible, Chef, Puppet, Salt, …) applied to the group's instances. Remove it to clear.",
+			},
+			"dns_integration_id": schema.Int64Attribute{
+				Optional:            true,
+				Description:         "The ID of the DNS integration the group's instances register with. Remove it to clear. Morpheus detaches the previous integration only when it is a Microsoft DNS or Consul integration; for any other DNS integration type, clearing or changing this leaves the previous one attached to the group, to be removed in Morpheus.",
+				MarkdownDescription: "The ID of the DNS integration the group's instances register with. Remove it to clear. Morpheus detaches the previous integration only when it is a Microsoft DNS or Consul integration; for any other DNS integration type, clearing or changing this leaves the previous one attached to the group, to be removed in Morpheus.",
 			},
 			"id": schema.Int64Attribute{
 				Computed:            true,
@@ -52,15 +82,26 @@ func GroupResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "A unique name for the group",
 				MarkdownDescription: "A unique name for the group",
 			},
+			"service_registry_integration_id": schema.Int64Attribute{
+				Optional:            true,
+				Description:         "The ID of the service registry integration (for example Consul) the group's instances register with. Remove it to clear.",
+				MarkdownDescription: "The ID of the service registry integration (for example Consul) the group's instances register with. Remove it to clear.",
+			},
 		},
 	}
 }
 
 type GroupModel struct {
-	CloudIds types.List   `tfsdk:"cloud_ids"`
-	Code     types.String `tfsdk:"code"`
-	Id       types.Int64  `tfsdk:"id"`
-	Labels   types.Set    `tfsdk:"labels"`
-	Location types.String `tfsdk:"location"`
-	Name     types.String `tfsdk:"name"`
+	ChangeManagementIntegrationId types.Int64  `tfsdk:"change_management_integration_id"`
+	CloudIds                      types.List   `tfsdk:"cloud_ids"`
+	CmdbDiscovery                 types.Bool   `tfsdk:"cmdb_discovery"`
+	CmdbIntegrationId             types.Int64  `tfsdk:"cmdb_integration_id"`
+	Code                          types.String `tfsdk:"code"`
+	ConfigManagementIntegrationId types.Int64  `tfsdk:"config_management_integration_id"`
+	DnsIntegrationId              types.Int64  `tfsdk:"dns_integration_id"`
+	Id                            types.Int64  `tfsdk:"id"`
+	Labels                        types.Set    `tfsdk:"labels"`
+	Location                      types.String `tfsdk:"location"`
+	Name                          types.String `tfsdk:"name"`
+	ServiceRegistryIntegrationId  types.Int64  `tfsdk:"service_registry_integration_id"`
 }

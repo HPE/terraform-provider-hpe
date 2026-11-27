@@ -1,5 +1,42 @@
 group:
   templates:
+    # The group's integration settings live in the API's config object as
+    # strings; they are ids here, as everywhere in the provider.
+    dns_integration_id:
+      int64:
+        computed_optional_required: optional
+        description: >-
+          The ID of the DNS integration the group's instances register with. Remove it to clear. Morpheus
+          detaches the previous integration only when it is a Microsoft DNS or Consul integration; for any
+          other DNS integration type, clearing or changing this leaves the previous one attached to the
+          group, to be removed in Morpheus.
+    cmdb_integration_id:
+      int64:
+        computed_optional_required: optional
+        description: The ID of the CMDB integration (for example ServiceNow) the group's instances are recorded in. Remove it to clear.
+    change_management_integration_id:
+      int64:
+        computed_optional_required: optional
+        description: The ID of the change management integration that approves changes to the group's instances. Remove it to clear.
+    service_registry_integration_id:
+      int64:
+        computed_optional_required: optional
+        description: The ID of the service registry integration (for example Consul) the group's instances register with. Remove it to clear.
+    config_management_integration_id:
+      int64:
+        computed_optional_required: optional
+        description: The ID of the configuration management integration (Ansible, Chef, Puppet, Salt, …) applied to the group's instances. Remove it to clear.
+    # No schema default: a group that already has CMDB discovery on must not
+    # have it switched off by a configuration that says nothing about it.
+    cmdb_discovery:
+      bool:
+        computed_optional_required: computed_optional
+        description: Whether instances discovered in the group's clouds are also recorded in the CMDB integration. When not set, a new group has it off and an existing group keeps its current setting.
+        plan_modifiers:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier
+            schema_definition: boolplanmodifier.UseStateForUnknown()
     cloud_ids:
       list:
         computed_optional_required: computed_optional
@@ -15,6 +52,12 @@ group:
   moves:
     - group: "" # unnest group to root
     - template-cloud_ids: cloud_ids
+    - template-dns_integration_id: dns_integration_id
+    - template-cmdb_integration_id: cmdb_integration_id
+    - template-change_management_integration_id: change_management_integration_id
+    - template-service_registry_integration_id: service_registry_integration_id
+    - template-config_management_integration_id: config_management_integration_id
+    - template-cmdb_discovery: cmdb_discovery
   overrides:
     id:
       computed_optional_required: computed

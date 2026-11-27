@@ -192,6 +192,36 @@ found too, where the lookup used to report nothing. A lookup by `id` of a budget
 that does not exist is an error, as a lookup by name always was; the legacy data sources returned
 empty attributes instead, which usually surfaced later as an obscure error elsewhere in the plan.
 
+### Users and groups: the settings the API has that the resources lacked (MORPH-21066, MORPH-21067)
+
+- **`hpe_morpheus_user`** gains `enabled`: a user account can be disabled and re-enabled in place.
+  It has no default: a new user is enabled, and a user that is already disabled on the appliance
+  (disabled in the UI, or imported that way) stays disabled until the configuration sets
+  `enabled = true`. The provider refuses to disable the user it is itself signed in as, since
+  Morpheus deletes a disabled user's access tokens.
+- **`hpe_morpheus_group`** gains its integration settings — `dns_integration_id`,
+  `cmdb_integration_id`, `change_management_integration_id`, `service_registry_integration_id`,
+  `config_management_integration_id` (each cleared when removed) and `cmdb_discovery` — so a group's
+  integration behaviour is managed declaratively rather than in the UI after the fact.
+  `cmdb_discovery` has no default either: a group keeps its current setting until the configuration
+  sets one. The settings are sent only when one of them changes, so an update of anything else
+  leaves the group's configuration on the appliance untouched.
+
+  **Upgrade note.** The five integration ids are read from the appliance, so a group that already
+  has an integration set in the Morpheus UI shows it in state after the first refresh, and a
+  configuration that does not mention it plans to **remove** it (for example
+  `config_management_integration_id: 7 -> null`). Add the ids to the configuration before the first
+  apply to keep them. Clearing or changing `dns_integration_id` detaches the previous integration
+  only when it is a Microsoft DNS or Consul integration; any other DNS integration type stays
+  attached and has to be removed in Morpheus.
+
+### Guide: scheduled reports by email
+
+A new guide shows how to produce a report (a tenant's users and instances, say) and email it on a
+schedule from Terraform: an operational workflow of a script task and an email task, run by a job on
+an execute schedule, with the script's output reaching the email through the workflow's task
+results.
+
 ### `hpe_morpheus_image`: synced and system images are found by name
 
 A lookup by `name` sent no image filter, so the API applied its own default and considered only

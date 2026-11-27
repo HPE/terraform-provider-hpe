@@ -13,6 +13,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/group"
+	sdkv2morpheus "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2"
+	"github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/resources/integration"
 	"github.com/HPE/terraform-provider-hpe/morpheus/testhelpers"
 	"github.com/HPE/terraform-provider-hpe/morpheus/testhelpers/capabilities"
 	"github.com/HPE/terraform-provider-hpe/provider"
@@ -402,6 +404,86 @@ resource "hpe_morpheus_group" "example_required" {
 				ImportStateVerify: true, // Check state post import
 				ResourceName:      "hpe_morpheus_group.example_required",
 				Check:             checkFn,
+			},
+		},
+	})
+}
+
+// TestAccMorpheusGroupResourceIntegrationsOk sets a group's configuration
+// management integration (an Ansible integration created for the test) and
+// CMDB discovery, changes the flag and clears the integration in place, and
+// imports the group with its settings.
+func TestAccMorpheusGroupResourceIntegrationsOk(t *testing.T) {
+	defer testhelpers.RecordResult(t)
+	capabilities.MustHaveOrSkip(t, capabilities.All)
+
+	if testing.Short() {
+		t.Skip("Skipping slow test in short mode")
+	}
+
+	t.Parallel()
+
+	name := acctest.RandomWithPrefix(t.Name())
+
+	ansible, err := integration.RenderIntegrationAnsibleConfig(t, map[string]string{
+		"Name": name,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	render := func(settings string) string {
+		return testhelpers.ProviderBlock() + ansible + `
+resource "hpe_morpheus_group" "integrations" {
+  name = "` + name + `"
+` + settings + `
+}
+`
+	}
+
+	resourceName := "hpe_morpheus_group.integrations"
+	withIntegration := `  config_management_integration_id = hpe_morpheus_integration_ansible.tf_example_ansible_integration.id
+  cmdb_discovery                   = true`
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), sdkv2morpheus.Provider()),
+		Steps: []resource.TestStep{
+			{
+				Config: render(withIntegration),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair(resourceName, "config_management_integration_id",
+						"hpe_morpheus_integration_ansible.tf_example_ansible_integration", "id"),
+					resource.TestCheckResourceAttr(resourceName, "cmdb_discovery", "true"),
+					resource.TestCheckNoResourceAttr(resourceName, "dns_integration_id"),
+				),
+			},
+			{
+				Config:   render(withIntegration),
+				PlanOnly: true,
+			},
+			{
+				ResourceName:      resourceName,
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				// Integration removed (cleared with "" on the appliance). Discovery
+				// is no longer configured and has no default, so it keeps the
+				// value the group has.
+				Config: render(""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(resourceName, "config_management_integration_id"),
+					resource.TestCheckResourceAttr(resourceName, "cmdb_discovery", "true"),
+				),
+			},
+			{
+				// Switched off only when the configuration says so.
+				Config: render("  cmdb_discovery = false"),
+				Check:  resource.TestCheckResourceAttr(resourceName, "cmdb_discovery", "false"),
+			},
+			{
+				Config:   render("  cmdb_discovery = false"),
+				PlanOnly: true,
 			},
 		},
 	})

@@ -124,6 +124,7 @@ func getUserAsState(
 	state.LinuxKeyPairId = convert.Int64ToType(u.User.LinuxKeyPairId.Get())
 	state.PasswordExpired = convert.BoolToType(u.User.PasswordExpired)
 	state.ReceiveNotifications = convert.BoolToType(u.User.ReceiveNotifications)
+	state.Enabled = convert.BoolToType(u.User.Enabled)
 	state.RoleIds = roleIDSet
 
 	return state, true, diags
@@ -203,6 +204,9 @@ func (r *Resource) Create(
 	}
 	if !plan.ReceiveNotifications.IsUnknown() {
 		addUser.ReceiveNotifications = plan.ReceiveNotifications.ValueBoolPointer()
+	}
+	if !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() {
+		addUser.Enabled = plan.Enabled.ValueBoolPointer()
 	}
 
 	client, err := r.NewClient(ctx)
@@ -400,6 +404,12 @@ func (r *Resource) Update(
 	updateUser.WindowsUsername.Set(sdk.PtrString(plan.WindowsUsername.ValueString()))
 
 	updateUser.ReceiveNotifications = plan.ReceiveNotifications.ValueBoolPointer()
+	// Sent only when known: enabled has no default, so a configuration that
+	// does not set it plans the current value (or unknown), and an unknown
+	// must not go out as false.
+	if !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() {
+		updateUser.Enabled = plan.Enabled.ValueBoolPointer()
+	}
 
 	if resend && !config.LinuxPasswordWo.IsNull() && !config.LinuxPasswordWo.IsUnknown() {
 		updateUser.LinuxPassword.Set(config.LinuxPasswordWo.ValueStringPointer())
@@ -420,6 +430,16 @@ func (r *Resource) Update(
 	}
 
 	id := plan.Id.ValueInt64()
+
+	// Disabling the user the provider signs in as would delete its own access
+	// token: the update would succeed, the read-back after it would be refused,
+	// and no later run could authenticate. Refuse it instead.
+	if disablesUser(plan, state) {
+		resp.Diagnostics.Append(refuseDisablingSelf(ctx, client, id, username)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
 
 	apiUpdateUserReq := client.UsersAPI.UpdateUser(ctx, id)
 
@@ -607,4 +627,48 @@ func (r *Resource) ImportState(
 		ctx, path.Root("id"), id,
 	)
 	resp.Diagnostics.Append(diags...)
+}
+
+// disablesUser reports whether an update turns a user off: enabled is planned
+// false and is not already false.
+func disablesUser(plan, state UserModel) bool {
+	if plan.Enabled.IsNull() || plan.Enabled.IsUnknown() || plan.Enabled.ValueBool() {
+		return false
+	}
+
+	return state.Enabled.IsNull() || state.Enabled.IsUnknown() || state.Enabled.ValueBool()
+}
+
+// refuseDisablingSelf returns an error when the user being disabled is the one
+// the provider is signed in as. Morpheus deletes a disabled user's access
+// tokens and ends its sessions, so the provider would lock itself out halfway
+// through the apply. When the signed-in user cannot be determined the update
+// goes ahead with a warning rather than being blocked.
+func refuseDisablingSelf(ctx context.Context, client *sdk.APIClient, id int64, username string) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	who, hresp, err := client.AuthenticationAPI.Whoami(ctx).Execute()
+	if err := errfmt.CheckResponse(err, hresp); err != nil || who == nil || who.User == nil || who.User.Id == nil {
+		detail := "the response did not identify the signed-in user"
+		if err != nil {
+			detail = err.Error()
+		}
+
+		diags.AddAttributeWarning(path.Root("enabled"), "Could not check which user the provider is signed in as",
+			"user "+username+" is being disabled, and the provider could not confirm that it is not the user it "+
+				"signs in as ("+detail+"). If it is, Morpheus deletes its access token and this and later runs fail "+
+				"to authenticate.")
+
+		return diags
+	}
+
+	if *who.User.Id == id {
+		diags.AddAttributeError(path.Root("enabled"), "Refusing to disable the provider's own user",
+			fmt.Sprintf("user %s (id %d) is the user the provider is signed in as. Morpheus deletes a disabled "+
+				"user's access tokens and ends its sessions, so the provider would lose access partway through the "+
+				"apply and no later run could sign in. Disable it with another user's credentials, or leave "+
+				"enabled unset.", username, id))
+	}
+
+	return diags
 }

@@ -24,6 +24,7 @@ var clearableAttributes = clearable.Attributes{
 // when it is removed from the configuration.
 var notClearable = clearable.NotClearable{ //nolint:gosec // attribute names, not credentials
 	"receive_notifications":       "boolean",
+	"enabled":                     "boolean",
 	"tenant_id":                   "a change replaces the user; the current tenant is kept when it is removed",
 	"password_wo_version":         "version companion of a write-only value",
 	"linux_password_wo_version":   "version companion of a write-only value",

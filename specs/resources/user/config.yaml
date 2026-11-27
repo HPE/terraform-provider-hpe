@@ -138,6 +138,7 @@ user:
   includes:
     - user.username
     - user.email
+    - user.enabled
     - user.password_expired
     - user.receive_notifications
   moves:
@@ -159,6 +160,19 @@ user:
     - template-require_password_change: require_password_change
     - template-write_only_revision: write_only_revision
   overrides:
+    enabled:
+      # No schema default: an existing or imported user that is disabled on the
+      # appliance must not be re-enabled by a configuration that says nothing
+      # about it. Not configured, the attribute keeps whatever the appliance
+      # has (a new user is enabled, the API's own default).
+      computed_optional_required: computed_optional
+      remove_default: true
+      state_for_unknown: true
+      description: >-
+        Whether the user can sign in. Set false to disable the account without removing it: the user's
+        access tokens are deleted, their sessions are ended and the UI refuses the login. Set true to
+        re-enable it. When not set, a new user is enabled and an existing user keeps its current
+        setting. Do not disable the user the provider itself signs in as.
     password_expired:
       # The API accepts passwordExpired on create and update, but exposing it as
       # configurable would re-expire the password on every apply once the user
