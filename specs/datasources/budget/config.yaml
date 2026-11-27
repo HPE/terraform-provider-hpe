@@ -1,0 +1,128 @@
+budget:
+  description: >-
+    Reads a Morpheus budget by id or name: its period, interval, amounts, forecast model, currency and
+    totals, and the appliance's per-interval spend against it.
+  templates:
+    # Replaces the spec's costs (a set by default): the amounts are ordered by interval.
+    costs:
+      list:
+        computed_optional_required: computed
+        element_type:
+          float64: {}
+        description: >-
+          The budget amount for each interval of the period, in `currency`, in interval order (one per year,
+          four per year for `interval = "quarter"`, twelve per year for `month`).
+    forecast_type_id:
+      int64:
+        computed_optional_required: computed
+        description: The ID of the forecast model, or null when the budget has none.
+    forecast_type_name:
+      string:
+        computed_optional_required: computed
+        description: The name of the forecast model, or null when the budget has none.
+    year:
+      int64:
+        computed_optional_required: computed
+        description: The calendar year the budget covers, or null for a custom period (see `start_date` and `end_date`).
+    start_date:
+      string:
+        computed_optional_required: computed
+        description: The first day of the budget period, as `YYYY-MM-DD`.
+    end_date:
+      string:
+        computed_optional_required: computed
+        description: The last day of the budget period, as `YYYY-MM-DD`.
+    intervals:
+      list_nested:
+        computed_optional_required: computed
+        description: >-
+          The appliance's view of each interval of the period: the budgeted amount, the spend recorded so far
+          and the interval's dates. Spend is in `currency`.
+        nested_object:
+          attributes:
+            - name: index
+              int64:
+                computed_optional_required: computed
+                description: The 1-based position of the interval in the period.
+            - name: start_date
+              string:
+                computed_optional_required: computed
+                description: The first day of the interval, as `YYYY-MM-DD`.
+            - name: end_date
+              string:
+                computed_optional_required: computed
+                description: The last day of the interval, as `YYYY-MM-DD`.
+            - name: budget
+              float64:
+                computed_optional_required: computed
+                description: The budgeted amount for the interval.
+            - name: cost
+              float64:
+                computed_optional_required: computed
+                description: The spend recorded against the interval so far.
+  moves:
+    - budget: ""
+    - ref_scope: scope
+    - ref_id: associated_resource_id
+    - ref_name: associated_resource_name
+    - template-costs: costs
+    - template-forecast_type_id: forecast_type_id
+    - template-forecast_type_name: forecast_type_name
+    - template-year: year
+    - template-start_date: start_date
+    - template-end_date: end_date
+    - template-intervals: intervals
+  removes:
+    - account
+    - created_by_id
+    - external_id
+    - forecast_type
+    - internal_id
+    - over_limit
+    - period
+    - ref_type
+    - resource_type
+    - rollover
+    - stats
+    - success
+    - updated_by_id
+    - updated_by_name
+    - warning_limit
+  overrides:
+    id:
+      computed_optional_required: computed_optional
+      conflicts_with: ["name"]
+      description: The ID of the budget. Set `id` or `name`.
+    name:
+      computed_optional_required: computed_optional
+      conflicts_with: ["id"]
+      string_length_at_least: 1
+      description: The name of the budget. Set `id` or `name`; the name must match exactly one budget.
+    description:
+      description: The description of the budget.
+    enabled:
+      description: Whether the budget is enabled.
+    scope:
+      description: The scope of the budget — `account`, `tenant`, `group`, `cloud` or `user`.
+    associated_resource_id:
+      description: The ID of the group, cloud or user the budget is scoped to; null for the account scope.
+    associated_resource_name:
+      description: The name of the resource the budget is scoped to.
+    interval:
+      description: The budget interval — `year`, `quarter` or `month`.
+    currency:
+      description: The currency the amounts are in — the account's currency setting.
+    total_cost:
+      description: The sum of `costs`, in `currency`.
+    average_cost:
+      description: The mean of `costs`, in `currency`.
+    is_fiscal:
+      description: Whether the budget follows a fiscal year.
+    timezone:
+      description: The time zone the period is evaluated in.
+    created_by_name:
+      description: The user who created the budget.
+    date_created:
+      description: When the budget was created.
+    last_updated:
+      description: When the budget was last changed.

@@ -1,0 +1,64 @@
+price:
+  description: >-
+    Reads a Morpheus price by id, name or code: its type, unit, amount, markup, cost and currency, and what it
+    applies to.
+  moves:
+    - price: ""
+    - volume_type.id: volume_type_id
+    - datastore.id: datastore_id
+    - account.id: tenant_id
+  removes:
+    - volume_type
+    - datastore
+    - account
+  overrides:
+    id:
+      computed_optional_required: computed_optional
+      conflicts_with: ["name", "code"]
+      description: The ID of the price. Set one of `id`, `name` or `code`.
+    name:
+      computed_optional_required: computed_optional
+      conflicts_with: ["id", "code"]
+      string_length_at_least: 1
+      description: The name of the price. Set one of `id`, `name` or `code`; the name must match exactly one price.
+    code:
+      computed_optional_required: computed_optional
+      conflicts_with: ["id", "name"]
+      string_length_at_least: 1
+      description: The code of the price. Set one of `id`, `name` or `code`.
+    active:
+      description: Whether the price is active.
+    price_type:
+      description: What the price is for — `fixed`, `compute`, `memory`, `cores`, `storage`, `datastore`, `platform`, `software`, `load_balancer`, `load_balancer_virtual_server`, …
+    price_unit:
+      description: The unit the amount is charged per — `minute`, `hour`, `day`, `month` or `year`.
+    additional_price_unit:
+      description: The second unit for storage prices, for example `GB`.
+    price:
+      description: The amount per `price_unit`, in `currency`.
+    custom_price:
+      description: The custom amount, for prices whose amount is set by hand.
+    markup_type:
+      description: How the markup is applied — `fixed`, `percent` or `custom`; null for none.
+    markup:
+      description: The fixed markup, in `currency`.
+    markup_percent:
+      description: The percentage markup.
+    cost:
+      description: The underlying cost per `price_unit`, in `currency`, before markup.
+    currency:
+      description: The currency of the amounts.
+    incur_charges:
+      description: When the price incurs charges — `always`, `running` or `stopped`.
+    platform:
+      description: The platform a `platform` price applies to.
+    software:
+      description: The software a `software` price applies to.
+    volume_type_id:
+      description: The ID of the volume type a `storage` price applies to.
+    datastore_id:
+      description: The ID of the datastore a `datastore` price applies to.
+    cross_cloud_apply:
+      description: Whether the price applies across clouds.
+    tenant_id:
+      description: The ID of the tenant that owns the price; null for a system price.

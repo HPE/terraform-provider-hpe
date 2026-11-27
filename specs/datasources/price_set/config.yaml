@@ -1,0 +1,61 @@
+price_set:
+  description: >-
+    Reads a Morpheus price set by id, name or code: its type, unit, scope and the prices it contains.
+  moves:
+    - price_set: ""
+    - zone.id: cloud_id
+    - zone_pool.id: resource_pool_id
+    - account.id: tenant_id
+    - prices.volume_type.id: prices.volume_type_id
+    - prices.datastore.id: prices.datastore_id
+    - prices.account.id: prices.tenant_id
+  removes:
+    - zone
+    - zone_pool
+    - account
+    - prices.volume_type
+    - prices.datastore
+    - prices.account
+  overrides:
+    id:
+      computed_optional_required: computed_optional
+      conflicts_with: ["name", "code"]
+      description: The ID of the price set. Set one of `id`, `name` or `code`.
+    name:
+      computed_optional_required: computed_optional
+      conflicts_with: ["id", "code"]
+      string_length_at_least: 1
+      description: The name of the price set. Set one of `id`, `name` or `code`; the name must match exactly one price set.
+    code:
+      computed_optional_required: computed_optional
+      conflicts_with: ["id", "name"]
+      string_length_at_least: 1
+      description: The code of the price set. Set one of `id`, `name` or `code`.
+    active:
+      description: Whether the price set is active.
+    price_unit:
+      description: The unit the set's prices are charged per — `minute`, `hour`, `day`, `month` or `year`.
+    type:
+      description: The kind of price set — `fixed`, `compute_plus_storage`, `component`, `software_or_service`, `load_balancer`, …
+    region_code:
+      description: The cloud region the set applies to, where the cloud has regions.
+    system_created:
+      description: Whether the set was created by the appliance rather than a user.
+    cloud_id:
+      description: The ID of the cloud the set is scoped to; null when it applies to every cloud.
+    resource_pool_id:
+      description: The ID of the resource pool the set is scoped to; null when it applies to every pool.
+    tenant_id:
+      description: The ID of the tenant that owns the set; null for a system set.
+    prices:
+      description: The prices in the set, with the same attributes as the `hpe_morpheus_price` data source.
+    prices.price:
+      description: The amount per `price_unit`, in `currency`.
+    prices.cost:
+      description: The underlying cost per `price_unit`, in `currency`, before markup.
+    prices.volume_type_id:
+      description: The ID of the volume type a `storage` price applies to.
+    prices.datastore_id:
+      description: The ID of the datastore a `datastore` price applies to.
+    prices.tenant_id:
+      description: The ID of the tenant that owns the price; null for a system price.

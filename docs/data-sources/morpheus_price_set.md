@@ -2,17 +2,29 @@
 page_title: "hpe_morpheus_price_set Data Source - terraform-provider-hpe"
 subcategory: "Morpheus"
 description: |-
-  The Price Set data source allows details of a Price Set to be retrieved by its name.
+  Reads a Morpheus price set by id, name or code: its type, unit, scope and the prices it contains.
 ---
 # hpe_morpheus_price_set (Data Source)
 
-The Price Set data source allows details of a Price Set to be retrieved by its name.
+Reads a Morpheus price set by id, name or code: its type, unit, scope and the prices it contains.
 
 ## Example Usage
 
 ```terraform
 data "hpe_morpheus_price_set" "example" {
-  name = "resourceprice"
+  id = 99
+}
+```
+
+```terraform
+data "hpe_morpheus_price_set" "example" {
+  name = "Amazon - EKS Controller"
+}
+```
+
+```terraform
+data "hpe_morpheus_price_set" "example" {
+  code = "eks.controller"
 }
 ```
 
@@ -21,9 +33,45 @@ data "hpe_morpheus_price_set" "example" {
 
 ### Optional
 
-- `name` (String) The name of the Morpheus price set.
+- `code` (String) The code of the price set. Set one of `id`, `name` or `code`.
+- `id` (Number) The ID of the price set. Set one of `id`, `name` or `code`.
+- `name` (String) The name of the price set. Set one of `id`, `name` or `code`; the name must match exactly one price set.
 
 ### Read-Only
 
-- `code` (String) The code of the Morpheus price set
-- `id` (Number) The ID of this resource.
+- `active` (Boolean) Whether the price set is active.
+- `cloud_id` (Number) The ID of the cloud the set is scoped to; null when it applies to every cloud.
+- `price_unit` (String) The unit the set's prices are charged per — `minute`, `hour`, `day`, `month` or `year`.
+- `prices` (Attributes Set) The prices in the set, with the same attributes as the `hpe_morpheus_price` data source. (see [below for nested schema](#nestedatt--prices))
+- `region_code` (String) The cloud region the set applies to, where the cloud has regions.
+- `resource_pool_id` (Number) The ID of the resource pool the set is scoped to; null when it applies to every pool.
+- `system_created` (Boolean) Whether the set was created by the appliance rather than a user.
+- `tenant_id` (Number) The ID of the tenant that owns the set; null for a system set.
+- `type` (String) The kind of price set — `fixed`, `compute_plus_storage`, `component`, `software_or_service`, `load_balancer`, …
+
+<a id="nestedatt--prices"></a>
+### Nested Schema for `prices`
+
+Read-Only:
+
+- `active` (Boolean)
+- `additional_price_unit` (String)
+- `code` (String)
+- `cost` (Number) The underlying cost per `price_unit`, in `currency`, before markup.
+- `cross_cloud_apply` (Boolean)
+- `currency` (String)
+- `custom_price` (Number)
+- `datastore_id` (Number) The ID of the datastore a `datastore` price applies to.
+- `id` (Number)
+- `incur_charges` (String)
+- `markup` (Number)
+- `markup_percent` (Number)
+- `markup_type` (String)
+- `name` (String)
+- `platform` (String)
+- `price` (Number) The amount per `price_unit`, in `currency`.
+- `price_type` (String)
+- `price_unit` (String)
+- `software` (String)
+- `tenant_id` (Number) The ID of the tenant that owns the price; null for a system price.
+- `volume_type_id` (Number) The ID of the volume type a `storage` price applies to.

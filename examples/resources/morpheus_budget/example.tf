@@ -3,6 +3,8 @@ resource "hpe_morpheus_budget" "example" {
   description = "First quarter cloud spending budget"
   year        = 2025
   interval    = "year"
-  scope       = "account"
-  enabled     = true
+  # One amount per interval, in the account's currency: a single amount for a yearly budget.
+  costs   = [120000]
+  scope   = "account"
+  enabled = true
 }

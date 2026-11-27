@@ -43,7 +43,6 @@ import (
 	clusterds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/cluster"
 	computeds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/compute"
 	contactds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/contact"
-	costingds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/costing"
 	credentialds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/credential"
 	environmentds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/environment"
 	groupds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/group"
@@ -51,7 +50,6 @@ import (
 	jobds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/job"
 	networkds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/network"
 	optionds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/option"
-	plands "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/plan"
 	policyds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/policy"
 	"github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/provisiontype"
 	storageds "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2/datasources/storage"
@@ -155,7 +153,6 @@ func Provider() *schema.Provider {
 			"hpe_morpheus_ansible_tower_inventory":    integrationds.DataSourceAnsibleTowerInventory(),
 			"hpe_morpheus_ansible_tower_job_template": integrationds.DataSourceAnsibleTowerJobTemplate(),
 			"hpe_morpheus_blueprint":                  blueprintds.DataSourceBlueprint(),
-			"hpe_morpheus_budget":                     costingds.DataSourceBudget(),
 			"hpe_morpheus_catalog_item_type":          catalogds.DataSourceCatalogItemType(),
 			"hpe_morpheus_cloud_folder":               cloudds.DataSourceCloudFolder(),
 			"hpe_morpheus_cloud_type":                 cloudds.DataSourceCloudType(),
@@ -180,8 +177,6 @@ func Provider() *schema.Provider {
 			"hpe_morpheus_option_type":                optionds.DataSourceOptionType(),
 			"hpe_morpheus_policies":                   policyds.DataSourcePolicies(),
 			"hpe_morpheus_power_schedule":             automationds.DataSourcePowerSchedule(),
-			"hpe_morpheus_price":                      plands.DataSourcePrice(),
-			"hpe_morpheus_price_set":                  plands.DataSourcePriceSet(),
 			"hpe_morpheus_provision_type":             provisiontype.DataSourceProvisionType(),
 			"hpe_morpheus_resource_pool":              computeds.DataSourceResourcePool(),
 			"hpe_morpheus_script_template":            templateds.DataSourceScriptTemplate(),

@@ -1,0 +1,25 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Morpheus"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+Recommendations are produced by the appliance's guidance discovery under the thresholds set with
+`hpe_morpheus_setting_guidance`; a new appliance, or one whose clouds have guidance turned off, has none.
+Acting on or ignoring a recommendation is done in the appliance (or through its API), not through Terraform.
+
+Without `state` the data source lists the open recommendations only, as the appliance's own listing does; set
+`state = "any"` for all of them. The appliance lists the recommendations of its 30-day look-back. On a
+community licence the appliance serves only the first page of recommendations (25): a listing that does not
+fit in it is reported as an error rather than returned incomplete, so narrow it with `type`, `severity` or
+`state`.
+
+## Example Usage
+
+{{ tffile "examples/data-sources/morpheus_guidance_recommendations/example.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}

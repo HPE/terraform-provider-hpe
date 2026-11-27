@@ -25,13 +25,13 @@ var _ MappedNullable = &UpdateBudgetsRequestBudget{}
 type UpdateBudgetsRequestBudget struct {
 	Name string `json:"name"`
 	// null clears it
-	Description NullableString `json:"description,omitempty"`
-	Scope       *string        `json:"scope,omitempty"`
-	Period      *string        `json:"period,omitempty"`
-	Year        *int64         `json:"year,omitempty"`
-	StartDate   *time.Time     `json:"startDate,omitempty"`
-	EndDate     *time.Time     `json:"endDate,omitempty"`
-	Interval    *string        `json:"interval,omitempty"`
+	Description NullableString                  `json:"description,omitempty"`
+	Scope       *string                         `json:"scope,omitempty"`
+	Period      *string                         `json:"period,omitempty"`
+	Year        *UpdateBudgetsRequestBudgetYear `json:"year,omitempty"`
+	StartDate   *time.Time                      `json:"startDate,omitempty"`
+	EndDate     *time.Time                      `json:"endDate,omitempty"`
+	Interval    *string                         `json:"interval,omitempty"`
 	// The Tenant ID to scope to, for use with ``scope``=tenant
 	ScopeTenantId *int64 `json:"scopeTenantId,omitempty"`
 	// The Tenant ID to scope to, for use with ``scope``=group
@@ -39,8 +39,9 @@ type UpdateBudgetsRequestBudget struct {
 	// The Tenant ID to scope to, for use with ``scope``=cloud
 	ScopeCloudId *int64 `json:"scopeCloudId,omitempty"`
 	// The Tenant ID to scope to, for use with ``scope``=user
-	ScopeUserId          *int64                                  `json:"scopeUserId,omitempty"`
-	Costs                []int64                                 `json:"costs,omitempty"`
+	ScopeUserId *int64 `json:"scopeUserId,omitempty"`
+	// The budget amount for each interval of the period, in the account's currency (decimals allowed), in order — 1 per year, 4 per year for `interval` quarter, 12 per year for month; a one-element array sets the single amount of a yearly budget. The API also accepts a map keyed by interval (`year`, `q1`…`q4`, `january`…`december`) or, for a yearly budget, a bare number.
+	Costs                []float64                               `json:"costs,omitempty"`
 	Enabled              *bool                                   `json:"enabled,omitempty"`
 	ForecastType         *UpdateBudgetsRequestBudgetForecastType `json:"forecastType,omitempty"`
 	AdditionalProperties map[string]interface{}                  `json:",remain"`

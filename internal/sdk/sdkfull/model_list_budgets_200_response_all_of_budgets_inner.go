@@ -23,39 +23,48 @@ var _ MappedNullable = &ListBudgets200ResponseAllOfBudgetsInner{}
 
 // ListBudgets200ResponseAllOfBudgetsInner struct for ListBudgets200ResponseAllOfBudgetsInner
 type ListBudgets200ResponseAllOfBudgetsInner struct {
-	Id                   *int64                                                 `json:"id,omitempty"`
-	Name                 *string                                                `json:"name,omitempty"`
-	Description          NullableString                                         `json:"description,omitempty"`
-	Account              NullableListBudgets200ResponseAllOfBudgetsInnerAccount `json:"account,omitempty"`
-	Enabled              *bool                                                  `json:"enabled,omitempty"`
-	RefScope             *string                                                `json:"refScope,omitempty"`
-	RefType              *string                                                `json:"refType,omitempty"`
-	RefId                *int64                                                 `json:"refId,omitempty"`
-	RefName              *string                                                `json:"refName,omitempty"`
-	Period               *string                                                `json:"period,omitempty"`
-	Year                 *string                                                `json:"year,omitempty"`
-	ResourceType         *string                                                `json:"resourceType,omitempty"`
-	Timezone             *string                                                `json:"timezone,omitempty"`
-	StartDate            *time.Time                                             `json:"startDate,omitempty"`
-	EndDate              *time.Time                                             `json:"endDate,omitempty"`
-	Interval             *string                                                `json:"interval,omitempty"`
-	Costs                []int64                                                `json:"costs,omitempty"`
-	IsFiscal             *bool                                                  `json:"isFiscal,omitempty"`
-	AverageCost          *int64                                                 `json:"averageCost,omitempty"`
-	TotalCost            *int64                                                 `json:"totalCost,omitempty"`
-	Currency             *string                                                `json:"currency,omitempty"`
-	Rollover             *bool                                                  `json:"rollover,omitempty"`
-	WarningLimit         NullableString                                         `json:"warningLimit,omitempty"`
-	OverLimit            NullableString                                         `json:"overLimit,omitempty"`
-	ExternalId           NullableString                                         `json:"externalId,omitempty"`
-	InternalId           NullableString                                         `json:"internalId,omitempty"`
-	CreatedById          *int64                                                 `json:"createdById,omitempty"`
-	CreatedByName        *string                                                `json:"createdByName,omitempty"`
-	UpdatedById          NullableString                                         `json:"updatedById,omitempty"`
-	UpdatedByName        NullableString                                         `json:"updatedByName,omitempty"`
-	DateCreated          *time.Time                                             `json:"dateCreated,omitempty"`
-	LastUpdated          *time.Time                                             `json:"lastUpdated,omitempty"`
-	AdditionalProperties map[string]interface{}                                 `json:",remain"`
+	Id           *int64                                                 `json:"id,omitempty"`
+	Name         *string                                                `json:"name,omitempty"`
+	Description  NullableString                                         `json:"description,omitempty"`
+	Account      NullableListBudgets200ResponseAllOfBudgetsInnerAccount `json:"account,omitempty"`
+	ForecastType *ListBudgets200ResponseAllOfBudgetsInnerForecastType   `json:"forecastType,omitempty"`
+	Enabled      *bool                                                  `json:"enabled,omitempty"`
+	RefScope     *string                                                `json:"refScope,omitempty"`
+	RefType      *string                                                `json:"refType,omitempty"`
+	RefId        *int64                                                 `json:"refId,omitempty"`
+	RefName      *string                                                `json:"refName,omitempty"`
+	Period       *string                                                `json:"period,omitempty"`
+	// The budget year, or `custom` for a budget spanning the explicit `startDate`–`endDate` period.
+	Year         *string    `json:"year,omitempty"`
+	ResourceType *string    `json:"resourceType,omitempty"`
+	Timezone     *string    `json:"timezone,omitempty"`
+	StartDate    *time.Time `json:"startDate,omitempty"`
+	EndDate      *time.Time `json:"endDate,omitempty"`
+	Interval     *string    `json:"interval,omitempty"`
+	// The budget amount for each interval, in `currency`; one per month, quarter or year of the period according to `interval`.
+	Costs    []float64 `json:"costs,omitempty"`
+	IsFiscal *bool     `json:"isFiscal,omitempty"`
+	// `totalCost` divided by the number of intervals, in `currency`; 0 when there is no total.
+	AverageCost *float64 `json:"averageCost,omitempty"`
+	// The sum of `costs`, in `currency`; null for a budget with no amounts.
+	TotalCost NullableFloat64 `json:"totalCost,omitempty"`
+	// The currency of the budget's amounts: the account's currency, reported when the budget's statistics are loaded (a single budget, or a listing with `stats=true`); `USD` otherwise.
+	Currency *string `json:"currency,omitempty"`
+	Rollover *bool   `json:"rollover,omitempty"`
+	// The percentage of the budget at which to warn.
+	WarningLimit NullableFloat64 `json:"warningLimit,omitempty"`
+	// The percentage of the budget by which spend may exceed it.
+	OverLimit            NullableFloat64                               `json:"overLimit,omitempty"`
+	ExternalId           NullableString                                `json:"externalId,omitempty"`
+	InternalId           NullableString                                `json:"internalId,omitempty"`
+	CreatedById          *int64                                        `json:"createdById,omitempty"`
+	CreatedByName        *string                                       `json:"createdByName,omitempty"`
+	UpdatedById          NullableString                                `json:"updatedById,omitempty"`
+	UpdatedByName        NullableString                                `json:"updatedByName,omitempty"`
+	DateCreated          *time.Time                                    `json:"dateCreated,omitempty"`
+	LastUpdated          *time.Time                                    `json:"lastUpdated,omitempty"`
+	Stats                *ListBudgets200ResponseAllOfBudgetsInnerStats `json:"stats,omitempty"`
+	AdditionalProperties map[string]interface{}                        `json:",remain"`
 }
 
 type _ListBudgets200ResponseAllOfBudgetsInner ListBudgets200ResponseAllOfBudgetsInner
@@ -81,6 +90,9 @@ func (o ListBudgets200ResponseAllOfBudgetsInner) ToMap() (map[string]interface{}
 	}
 	if o.Account.IsSet() {
 		toSerialize["account"] = o.Account.Get()
+	}
+	if !IsNil(o.ForecastType) {
+		toSerialize["forecastType"] = o.ForecastType
 	}
 	if !IsNil(o.Enabled) {
 		toSerialize["enabled"] = o.Enabled
@@ -127,8 +139,8 @@ func (o ListBudgets200ResponseAllOfBudgetsInner) ToMap() (map[string]interface{}
 	if !IsNil(o.AverageCost) {
 		toSerialize["averageCost"] = o.AverageCost
 	}
-	if !IsNil(o.TotalCost) {
-		toSerialize["totalCost"] = o.TotalCost
+	if o.TotalCost.IsSet() {
+		toSerialize["totalCost"] = o.TotalCost.Get()
 	}
 	if !IsNil(o.Currency) {
 		toSerialize["currency"] = o.Currency
@@ -165,6 +177,9 @@ func (o ListBudgets200ResponseAllOfBudgetsInner) ToMap() (map[string]interface{}
 	}
 	if !IsNil(o.LastUpdated) {
 		toSerialize["lastUpdated"] = o.LastUpdated
+	}
+	if !IsNil(o.Stats) {
+		toSerialize["stats"] = o.Stats
 	}
 
 	for key, value := range o.AdditionalProperties {

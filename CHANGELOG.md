@@ -1,5 +1,17 @@
 # v2.4.0 Release Notes
 
+## Breaking changes
+
+### `hpe_morpheus_budget`: `year` can no longer be combined with `start_date` and `end_date`
+
+A budget follows either a calendar year (`year`) or a custom period (`start_date` and `end_date`),
+not both. Earlier releases accepted all three together and silently ignored the dates, so the budget
+followed `year`. A configuration that sets all three now fails to plan with *Invalid Attribute
+Combination*. To keep the budget as it is, remove `start_date` and `end_date`; that plans no change.
+To move the budget to the dates instead, remove `year`: the dates must then be a custom period
+(exactly 1, 2 or 3 whole years, from the first day of a month to the last day of one), and the next
+apply changes the budget's period on the appliance.
+
 ## Deprecations
 
 - `hpe_morpheus_images` data source: `labels` and `all_labels` are deprecated in favour of
@@ -29,6 +41,21 @@ Invoke them on demand with `terraform apply -invoke=action.<type>.<name>`, or tr
 resource's `lifecycle.action_trigger` — including the provider's older resources, since Terraform
 evaluates the trigger. The *Actions* guide covers both, and the caveat that a trigger fires on the
 resource's own changes, not on what it points at.
+
+### `hpe_morpheus_guidance_recommendations` data source (MORPH-21064)
+
+Lists the appliance's guidance recommendations — the savings and utilisation findings (shutdown,
+resize, host and datastore capacity, host balancing, reservations, orphaned resources) produced under
+the thresholds `hpe_morpheus_setting_guidance` sets. Every page is read, however many the appliance
+serves per request, and a listing that cannot be
+read to its end is an error rather than a partial result — which includes an appliance on a
+community licence, where only the first page of recommendations is served; `type`, `severity` and
+`state` filter on the appliance, `cloud_id` after reading. Without `state` the open recommendations
+are listed, as the appliance's own listing does; `processed`, `ignored` and `any` select the others.
+The list is ordered by id, so it does not reorder between reads. Each recommendation carries its type,
+severity, state, the proposed action, the estimated saving and currency, and the resource and cloud it
+is about. The `hpe_morpheus_setting_guidance` docs now say what destroy does: it forgets the resource
+and leaves the appliance's thresholds as they are, since the API has no operation to reset them.
 
 ### `hpe_morpheus_instances` data source
 
@@ -87,7 +114,6 @@ plans a **replacement** of the registration; a credential changed on the applian
 is reported as a warning on the next plan (the provider compares a digest, never the value).
 Destroying the resource only **unregisters** the cluster from the appliance: the Kubernetes cluster
 itself, and the workloads on it, are left running.
-### `hpe_morpheus_cypher_secret` rebuilt on the plugin framework; a secret can stay out of state (MORPH-21043)
 ### `hpe_morpheus_cypher_secret` rebuilt on the plugin framework; object mode; a secret can stay out of state (MORPH-21043, MORPH-21127)
 
 The resource and its data source move from the legacy SDK to the plugin framework. The schema is
@@ -117,6 +143,54 @@ names the path, where the legacy resource emptied its state and Terraform failed
 produced inconsistent result after apply … Root object was present, but now absent*, leaving the
 secret to be destroyed by hand. A secret deleted in Morpheus, or whose lease has expired, is still
 recreated on the next apply. `hpe_morpheus_cypher_tfvars` is unchanged.
+
+### Budgets: the amount, the forecast model and a custom period (MORPH-21061, MORPH-21060, MORPH-21062)
+
+`hpe_morpheus_budget` can now say how much the budget is. `costs` is the list of amounts, one per
+interval of the period in interval order — one for `interval = "year"`, four per year for `quarter`,
+twelve per year for `month` — as decimals in the account's currency (a budget has no currency of its
+own; `currency` is read back with `total_cost` and `average_cost`). The number of amounts is checked
+against the period at plan time, and every interval needs its amount: a single amount is accepted
+only for a period with one interval, since Morpheus would apply it to the first interval alone and
+not spread it over the rest. A budget created without `costs` has no amounts; removing `costs` later
+keeps the current amounts, so set explicit zeros to clear them. A budget must also say which period
+it covers, `year` or `start_date` and `end_date`: a configuration with neither is now refused at plan
+time with *Missing budget period*, where it used to be planned and then fail during the apply with
+*Provider produced inconsistent result*, because Morpheus gives such a budget the current year.
+`forecast_type_id` selects the forecast model and can be removed to
+clear it. A budget that already has a forecast model, imported or managed from before the attribute
+existed, keeps it when the configuration does not set one; a budget imported with a configuration
+that does set it shows one in-place update on the first plan afterwards. When the configuration
+matches the budget as imported that update changes none of its settings; when it differs, for
+example a different forecast model, the update applies the difference. Either way it lets a later
+removal be applied. A budget that does not follow a calendar year gives `start_date` and `end_date`
+(`YYYY-MM-DD`, exactly 1, 2 or 3 whole years) instead of `year`; the two attributes existed before
+but were never sent or read, so a configured period was silently ignored. The period is checked at
+plan time whether or not `costs` is set: `start_date` must be the first day of a month and `end_date`
+the last day of one, because the appliance lays the period out in whole months, and a date that is
+not on the calendar (`2027-02-30`) is refused there too rather than during apply.
+
+The `hpe_morpheus_budget` data source, moved to the plugin framework, returns the same — scope,
+period, interval, amounts, forecast model, currency and totals — plus `intervals`, the appliance's
+budgeted-versus-spent figures for each interval, so a budget's status can be read from Terraform.
+The spent figures keep the decimals the appliance returns (`0.12` is `0.12`).
+
+### Prices: the price details are readable (MORPH-21063)
+
+The `hpe_morpheus_price` and `hpe_morpheus_price_set` data sources, moved to the plugin framework
+and looked up by `id`, `name` or `code`, return the price's type, unit, amount, custom amount, markup,
+cost, currency, charging rule and what it applies to (volume type, datastore, platform, software), and
+a price set's type, unit, scope (cloud, resource pool, tenant) and the prices it contains, each with
+the tenant that owns it (`tenant_id`). They returned only `id`, `name` and `code` before.
+
+A lookup by `name` or `code` on the budget, price and price set data sources reads every page of the
+listing, so a match beyond the first page is found and a duplicate there is reported as ambiguous,
+with the ids that matched. Price and price set lookups resolve to the active record, as before:
+deleting a price or price set only deactivates it, so a name is often shared with deactivated
+records, and those no longer make the lookup ambiguous. A record that exists only deactivated is now
+found too, where the lookup used to report nothing. A lookup by `id` of a budget, price or price set
+that does not exist is an error, as a lookup by name always was; the legacy data sources returned
+empty attributes instead, which usually surfaced later as an obscure error elsewhere in the plan.
 
 ### `hpe_morpheus_image`: synced and system images are found by name
 

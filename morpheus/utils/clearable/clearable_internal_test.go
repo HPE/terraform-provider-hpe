@@ -553,6 +553,221 @@ func TestPlanWithoutPrivateStateLeavesThePlanAlone(t *testing.T) {
 	}
 }
 
+// adoptRequest is a plan that equals the state, as after an import whose
+// configuration matches the resource.
+func adoptRequest(
+	ctx context.Context,
+	t *testing.T,
+	cfg, st map[string]tftypes.Value,
+) (resource.ModifyPlanRequest, resource.ModifyPlanResponse) {
+	t.Helper()
+
+	req := resource.ModifyPlanRequest{
+		Config: config(ctx, t, cfg),
+		State:  state(ctx, t, st),
+		Plan:   plan(ctx, t, st),
+	}
+
+	return req, resource.ModifyPlanResponse{Plan: req.Plan}
+}
+
+func TestAdoptPlansAnUpdateForAnUnrecordedResourceWithATrackedAttribute(t *testing.T) {
+	ctx := context.Background()
+
+	values := map[string]tftypes.Value{"name": str("n"), "description": str("d"), "id": str("7"), "gateway": str("10.0.0.1")}
+	req, resp := adoptRequest(ctx, t, map[string]tftypes.Value{"name": str("n"), "description": str("d")}, values)
+
+	// The first marker is set in the configuration, so the second is used.
+	planned, diags := adopt(ctx, req, &resp, &fakePrivate{}, testAttrs, []string{"description", "gateway"})
+	mustNoDiags(t, diags)
+
+	if !planned {
+		t.Fatal("no update planned for an unrecorded resource whose configuration sets a tracked attribute")
+	}
+
+	var gateway, description types.String
+
+	mustNoDiags(t, resp.Plan.GetAttribute(ctx, path.Root("gateway"), &gateway))
+	mustNoDiags(t, resp.Plan.GetAttribute(ctx, path.Root("description"), &description))
+
+	if !gateway.IsUnknown() {
+		t.Errorf("gateway = %v, want unknown so that Terraform runs the update", gateway)
+	}
+
+	if description.ValueString() != "d" {
+		t.Errorf("description = %v, want the configured value untouched", description)
+	}
+}
+
+func TestAdoptLeavesThePlanAlone(t *testing.T) {
+	ctx := context.Background()
+
+	values := map[string]tftypes.Value{"name": str("n"), "description": str("d"), "gateway": str("10.0.0.1")}
+	tracked := map[string]tftypes.Value{"name": str("n"), "description": str("d")}
+	recorded := &fakePrivate{data: map[string][]byte{PrivateKey: []byte(`{"v":1,"attrs":["description"]}`)}}
+
+	untracked := map[string]tftypes.Value{"name": str("n")}
+	optionalOnly := map[string]tftypes.Value{"name": str("n"), "cidr": str("10.0.0.0/8")}
+	gateway := []string{"gateway"}
+
+	cases := []struct {
+		name    string
+		cfg     map[string]tftypes.Value
+		private privateState
+		markers []string
+		change  bool
+	}{
+		{name: "a record exists", cfg: tracked, private: recorded, markers: gateway},
+		{name: "nothing tracked is configured", cfg: untracked, private: &fakePrivate{}, markers: gateway},
+		{name: "only an optional-only attribute is configured", cfg: optionalOnly, private: &fakePrivate{}, markers: gateway},
+		{name: "the plan already changes something", cfg: tracked, private: &fakePrivate{}, markers: gateway, change: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := values
+			if _, ok := tc.cfg["cidr"]; ok {
+				st = map[string]tftypes.Value{"name": str("n"), "cidr": str("10.0.0.0/8"), "gateway": str("10.0.0.1")}
+			}
+
+			req, resp := adoptRequest(ctx, t, tc.cfg, st)
+
+			if tc.change {
+				changed := map[string]tftypes.Value{"name": str("renamed"), "description": str("d"), "gateway": str("10.0.0.1")}
+				req.Plan = plan(ctx, t, changed)
+				resp.Plan = req.Plan
+			}
+
+			before := resp.Plan.Raw
+
+			planned, diags := adopt(ctx, req, &resp, tc.private, testAttrs, tc.markers)
+			mustNoDiags(t, diags)
+
+			if planned || !resp.Plan.Raw.Equal(before) {
+				t.Errorf("planned = %v, plan modified = %v; want the plan left alone", planned, !resp.Plan.Raw.Equal(before))
+			}
+		})
+	}
+}
+
+// An update that is needed and cannot be planned is an error: left as a
+// silent no-op, a later removal would stay on the appliance.
+func TestAdoptIsAnErrorWhenNoMarkerIsFree(t *testing.T) {
+	ctx := context.Background()
+
+	values := map[string]tftypes.Value{"name": str("n"), "description": str("d"), "gateway": str("10.0.0.1")}
+	tracked := map[string]tftypes.Value{"name": str("n"), "description": str("d"), "gateway": str("10.0.0.1")}
+
+	for name, markers := range map[string][]string{
+		"every marker is configured": {"description", "gateway"},
+		"no markers":                 nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, resp := adoptRequest(ctx, t, tracked, values)
+			before := resp.Plan.Raw
+
+			planned, diags := adopt(ctx, req, &resp, &fakePrivate{}, testAttrs, markers)
+
+			if planned || !diags.HasError() || !resp.Plan.Raw.Equal(before) {
+				t.Errorf("planned = %v, diagnostics = %v, plan modified = %v; want an error and the plan left alone",
+					planned, diags, !resp.Plan.Raw.Equal(before))
+			}
+		})
+	}
+}
+
+// A read-only marker cannot be set by any configuration, so the update is
+// planned even when the configuration sets every optional attribute.
+func TestAdoptUsesAReadOnlyMarkerWhenEveryOptionalOneIsConfigured(t *testing.T) {
+	ctx := context.Background()
+
+	values := map[string]tftypes.Value{"name": str("n"), "description": str("d"), "gateway": str("10.0.0.1"), "id": str("7")}
+	tracked := map[string]tftypes.Value{"name": str("n"), "description": str("d"), "gateway": str("10.0.0.1")}
+
+	req, resp := adoptRequest(ctx, t, tracked, values)
+
+	planned, diags := adopt(ctx, req, &resp, &fakePrivate{}, testAttrs, []string{"gateway", "id"})
+	mustNoDiags(t, diags)
+
+	var id, gateway types.String
+
+	mustNoDiags(t, resp.Plan.GetAttribute(ctx, path.Root("id"), &id))
+	mustNoDiags(t, resp.Plan.GetAttribute(ctx, path.Root("gateway"), &gateway))
+
+	if !planned || !id.IsUnknown() || gateway.ValueString() != "10.0.0.1" {
+		t.Errorf("planned = %v, id = %v, gateway = %v; want the read-only marker unknown and the configured one untouched",
+			planned, id, gateway)
+	}
+}
+
+func TestMarkerAlwaysAvailableNeedsAReadOnlyAttribute(t *testing.T) {
+	attrs := testSchema().Attributes
+
+	cases := []struct {
+		name    string
+		markers []string
+		want    bool
+	}{
+		{name: "a read-only attribute", markers: []string{"gateway", "id"}, want: true},
+		{name: "only optional and computed attributes", markers: []string{"gateway", "vlan_id"}},
+		{name: "a required attribute", markers: []string{"name"}},
+		{name: "an attribute that is not in the schema", markers: []string{"missing"}},
+		{name: "no markers"},
+	}
+
+	for _, tc := range cases {
+		if got := MarkerAlwaysAvailable(attrs, tc.markers...); got != tc.want {
+			t.Errorf("%s: MarkerAlwaysAvailable = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestAdoptOnCreateAndDestroyDoesNothing(t *testing.T) {
+	ctx := context.Background()
+
+	null := tftypes.NewValue(testSchema().Type().TerraformType(ctx), nil)
+	values := map[string]tftypes.Value{"name": str("n"), "description": str("d")}
+
+	create := resource.ModifyPlanRequest{
+		Config: config(ctx, t, values),
+		State:  tfsdk.State{Schema: testSchema(), Raw: null},
+		Plan:   plan(ctx, t, values),
+	}
+	createResp := resource.ModifyPlanResponse{Plan: create.Plan}
+
+	// The guards run before the private state is read: req.Private is nil.
+	if planned, diags := Adopt(ctx, create, &createResp, testAttrs, "gateway"); planned || diags.HasError() {
+		t.Errorf("create: planned = %v, diagnostics = %v", planned, diags)
+	}
+
+	destroy := resource.ModifyPlanRequest{
+		Config: tfsdk.Config{Schema: testSchema(), Raw: null},
+		State:  state(ctx, t, values),
+		Plan:   tfsdk.Plan{Schema: testSchema(), Raw: null},
+	}
+	destroyResp := resource.ModifyPlanResponse{Plan: destroy.Plan}
+
+	if planned, diags := Adopt(ctx, destroy, &destroyResp, testAttrs, "gateway"); planned || diags.HasError() {
+		t.Errorf("destroy: planned = %v, diagnostics = %v", planned, diags)
+	}
+}
+
+func TestAdoptWithoutPrivateStatePlansTheUpdate(t *testing.T) {
+	ctx := context.Background()
+
+	// The framework hands ModifyPlan a typed nil *ProviderData on the first
+	// plan after an import: that is exactly the resource Adopt is for.
+	values := map[string]tftypes.Value{"name": str("n"), "description": str("d"), "gateway": str("10.0.0.1")}
+	req, resp := adoptRequest(ctx, t, map[string]tftypes.Value{"name": str("n"), "description": str("d")}, values)
+
+	planned, diags := Adopt(ctx, req, &resp, testAttrs, "gateway")
+	mustNoDiags(t, diags)
+
+	if !planned {
+		t.Fatal("no update planned when the resource has no private state")
+	}
+}
+
 func TestStringSendsEmptyToClearAndNothingWhenUnset(t *testing.T) {
 	pending := Pending{"description": {Name: "description"}}
 

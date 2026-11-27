@@ -36,15 +36,15 @@ type UpdatePricesRequestPrice struct {
 	// ISO Currency code
 	Currency *string `json:"currency,omitempty"`
 	// Cost
-	Cost *float32 `json:"cost,omitempty"`
+	Cost *float64 `json:"cost,omitempty"`
 	// Price adjustment type
 	MarkupType *string `json:"markupType,omitempty"`
 	// Amount for `fixed` price adjustment type
-	Markup *float32 `json:"markup,omitempty"`
+	Markup *float64 `json:"markup,omitempty"`
 	// Percent for `percent` price adjustment type
-	MarkupPercent *float32 `json:"markupPercent,omitempty"`
+	MarkupPercent *float64 `json:"markupPercent,omitempty"`
 	// Custom price for `custom` price adjustment type
-	CustomPrice *float32 `json:"customPrice,omitempty"`
+	CustomPrice *float64 `json:"customPrice,omitempty"`
 	// Platform.  Required for `platform` price type
 	Platform *string `json:"platform,omitempty"`
 	// Software or service name for software prices. Accepted as an alias for `softwareOrService`; when `priceType` is `software`, the API stores type `software_or_service`.

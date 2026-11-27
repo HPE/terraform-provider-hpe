@@ -16,8 +16,10 @@ resource "hpe_morpheus_budget" "example" {
   description = "First quarter cloud spending budget"
   year        = 2025
   interval    = "year"
-  scope       = "account"
-  enabled     = true
+  # One amount per interval, in the account's currency: a single amount for a yearly budget.
+  costs   = [120000]
+  scope   = "account"
+  enabled = true
 }
 ```
 
@@ -31,19 +33,40 @@ resource "hpe_morpheus_budget" "example" {
 ### Optional
 
 - `associated_resource_id` (Number) The ID of the resource the budget is scoped to (the group, cloud, or user matching scope). Leave unset when scope is account.
+- `costs` (List of Number) The budget amount for each interval of the period, in the account's currency (`currency`): one value for `interval = "year"`, four per year for `quarter`, twelve per year for `month` — 12 for a yearly budget with monthly intervals, 24 for a two-year custom period. Decimals are accepted. Every interval needs its amount: a single amount is not spread over the intervals, so repeat it for the same amount in each. A budget created without `costs` has no amounts (`costs` reads as an empty list). Removing `costs` from an existing budget keeps its current amounts; set explicit zeros to clear them.
 - `description` (String) The description of the budget.
 - `enabled` (Boolean) Whether the budget is enabled.
-- `end_date` (String) The end date of the budget.
+- `end_date` (String) The last day of a custom budget period, as `YYYY-MM-DD`. It must be the last day of a month: the appliance extends the period to the end of the month, so any other day is refused. Set with `start_date` instead of `year`; the period must be exactly 1, 2 or 3 whole years.
+- `forecast_type_id` (Number) The ID of the forecast model used to project spend against the budget (one of the `forecastTypes` option source values, for example through the `hpe_morpheus_option_source_values` data source). Unset for no forecast. Remove it to clear; a budget that already has a forecast model keeps it when the attribute was never set.
 - `interval` (String) The budget interval (year, quarter, month).
 - `scope` (String) The scope of the budget.
-- `start_date` (String) The start date of the budget.
-- `year` (Number) The year of the budget.
+- `start_date` (String) The first day of a custom budget period, as `YYYY-MM-DD`. It must be the first day of a month: the appliance lays the period out in whole months, so any other day is refused. Set with `end_date` instead of `year` for a budget that does not follow a calendar year.
+- `year` (Number) The calendar year the budget covers. Leave unset and give `start_date` and `end_date` for a custom period instead. One or the other is required.
 
 ### Read-Only
 
+- `average_cost` (Number) The total divided by the number of intervals in the period, in `currency`.
+- `currency` (String) The currency the amounts are in — the account's currency setting, not a property of the budget.
 - `id` (Number) The ID of the budget.
+- `total_cost` (Number) The sum of `costs`, in `currency`.
+
+## Budget Period
+
+A budget follows either a calendar year (`year`) or a custom period (`start_date` and `end_date`): one of the two is required, and not both. A custom period is exactly 1, 2 or 3 whole years, from the first day of a month to the last day of one.
+
+## Budget Amounts
+
+`costs` takes one amount for every interval of the period, in interval order: 1 for a yearly budget, 4 per year for quarterly intervals, 12 per year for monthly ones. A single amount is accepted only for a period with a single interval. It is not spread over the intervals — Morpheus would apply it to the first one only — so for the same amount in every interval, repeat it, for example `costs = [for m in range(12) : 1000]`.
+
+### Upgrading from 2.3 and earlier
+
+Earlier releases accepted `year` together with `start_date` and `end_date` and ignored the dates, so the budget followed `year`. Such a configuration now fails to plan with *Invalid Attribute Combination*. Remove `start_date` and `end_date` to keep the budget as it is (no change is planned), or remove `year` to move the budget to the custom period, which changes its period on the appliance at the next apply.
+
+A configuration that sets neither `year` nor the dates fails to plan with *Missing budget period*. Earlier releases planned it and then failed during the apply, because Morpheus gives such a budget the current calendar year; set `year` to the year the budget should cover.
 
 ## Import
+
+A budget imported with a configuration that sets `forecast_type_id` shows one in-place update on the first plan afterwards. When the configuration matches the budget as imported, only `total_cost` shows as known after apply: the update re-sends the values the budget already has, so none of its settings change, and it records that the configuration sets the forecast model so that removing it later clears it. When the configuration differs from the imported budget, for example a different `forecast_type_id`, that first update applies the difference like any other update. A forecast model the configuration never set is kept.
 
 Import is supported using the resource ID.
 

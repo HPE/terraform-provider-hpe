@@ -10,6 +10,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/backup"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/backupjob"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/backuptype"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/budget"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/cloud"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/cluster"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/clusterlayout"
@@ -21,6 +22,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/datastoretypes"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/environment"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/group"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/guidancerecommendations"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/host"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/hostprofile"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/hostprofilecompliance"
@@ -63,6 +65,8 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/ostypeimage"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/plugin"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/policy"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/price"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/priceset"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/role"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/securitygroup"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/securitygroups"
@@ -123,6 +127,9 @@ func (p *MorpheusProvider) DataSources(
 		backup.NewDataSource,
 		cyphersecret.NewDataSource,
 		backuptype.NewDataSource,
+		budget.NewDataSource,
+		price.NewDataSource,
+		priceset.NewDataSource,
 		cluster.NewDataSource,
 		clusters.NewDataSource,
 		cloud.NewDataSource,
@@ -136,6 +143,7 @@ func (p *MorpheusProvider) DataSources(
 		hostprofilecompliance.NewDataSource,
 		host.NewDataSource,
 		hosts.NewDataSource,
+		guidancerecommendations.NewDataSource,
 		instance.NewDataSource,
 		instances.NewDataSource,
 		instancetypelayout.NewDataSource,
