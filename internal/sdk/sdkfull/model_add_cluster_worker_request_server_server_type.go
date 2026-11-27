@@ -20,9 +20,11 @@ import (
 // checks if the AddClusterWorkerRequestServerServerType type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &AddClusterWorkerRequestServerServerType{}
 
-// AddClusterWorkerRequestServerServerType Server type to create.  See `/api/server-types` for available server types for the cloud.
+// AddClusterWorkerRequestServerServerType Server type to create, by `id`. See `/api/server-types` for available server types for the cloud. `POST /api/clusters/{clusterId}/servers` also accepts a `code`; cluster creation resolves only the cluster-level server type and requires `id` here.
 type AddClusterWorkerRequestServerServerType struct {
-	Id                   *int32                 `json:"id,omitempty"`
+	Id *int32 `json:"id,omitempty"`
+	// The server type's code (for example `hvmKubeWorker` or `mvm`); an alternative to `id` when adding a host with `POST /api/clusters/{clusterId}/servers` only.
+	Code                 *string                `json:"code,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
@@ -40,6 +42,9 @@ func (o AddClusterWorkerRequestServerServerType) ToMap() (map[string]interface{}
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Id) {
 		toSerialize["id"] = o.Id
+	}
+	if !IsNil(o.Code) {
+		toSerialize["code"] = o.Code
 	}
 
 	for key, value := range o.AdditionalProperties {

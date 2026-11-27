@@ -17,18 +17,19 @@ import (
 	"encoding/json"
 )
 
-// checks if the ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup{}
+// checks if the AddClusterRequestClusterServerCloud type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &AddClusterRequestClusterServerCloud{}
 
-// ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup struct for ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup
-type ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup struct {
-	Id                   []string               `json:"id,omitempty"`
+// AddClusterRequestClusterServerCloud Cloud to place the host in, read by `POST /api/clusters/{clusterId}/servers` and defaulting to the cluster's cloud; on cluster creation the cluster-level `cloud` applies.
+type AddClusterRequestClusterServerCloud struct {
+	// The id of the cloud.
+	Id                   *int64                 `json:"id,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
-type _ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup
+type _AddClusterRequestClusterServerCloud AddClusterRequestClusterServerCloud
 
-func (o ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup) MarshalJSON() ([]byte, error) {
+func (o AddClusterRequestClusterServerCloud) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -36,7 +37,7 @@ func (o ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup) MarshalJSON() (
 	return json.Marshal(toSerialize)
 }
 
-func (o ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup) ToMap() (map[string]interface{}, error) {
+func (o AddClusterRequestClusterServerCloud) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Id) {
 		toSerialize["id"] = o.Id
@@ -49,7 +50,7 @@ func (o ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup) ToMap() (map[st
 	return toSerialize, nil
 }
 
-func (o *ClusterCreateServerConfigAnyOfOneOf2WorkerSecurityGroup) UnmarshalJSON(data []byte) (err error) {
+func (o *AddClusterRequestClusterServerCloud) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }
 

@@ -17,19 +17,19 @@ import (
 	"encoding/json"
 )
 
-// checks if the ClusterCreateServerUserGroup type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &ClusterCreateServerUserGroup{}
+// checks if the AddClusterWorkerRequestServerCloud type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &AddClusterWorkerRequestServerCloud{}
 
-// ClusterCreateServerUserGroup struct for ClusterCreateServerUserGroup
-type ClusterCreateServerUserGroup struct {
-	// User Group ID for server host
+// AddClusterWorkerRequestServerCloud Cloud to place the host in, read by `POST /api/clusters/{clusterId}/servers` and defaulting to the cluster's cloud; on cluster creation the cluster-level `cloud` applies.
+type AddClusterWorkerRequestServerCloud struct {
+	// The id of the cloud.
 	Id                   *int64                 `json:"id,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
-type _ClusterCreateServerUserGroup ClusterCreateServerUserGroup
+type _AddClusterWorkerRequestServerCloud AddClusterWorkerRequestServerCloud
 
-func (o ClusterCreateServerUserGroup) MarshalJSON() ([]byte, error) {
+func (o AddClusterWorkerRequestServerCloud) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -37,7 +37,7 @@ func (o ClusterCreateServerUserGroup) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o ClusterCreateServerUserGroup) ToMap() (map[string]interface{}, error) {
+func (o AddClusterWorkerRequestServerCloud) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Id) {
 		toSerialize["id"] = o.Id
@@ -50,7 +50,7 @@ func (o ClusterCreateServerUserGroup) ToMap() (map[string]interface{}, error) {
 	return toSerialize, nil
 }
 
-func (o *ClusterCreateServerUserGroup) UnmarshalJSON(data []byte) (err error) {
+func (o *AddClusterWorkerRequestServerCloud) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }
 

@@ -20,6 +20,7 @@ var _ MappedNullable = &AddClusterWorker200Response{}
 
 // AddClusterWorker200Response struct for AddClusterWorker200Response
 type AddClusterWorker200Response struct {
+	// Always empty. The host is created asynchronously after this call returns; it appears in the cluster's `servers` (`GET /api/clusters/{clusterId}`) and in `GET /api/servers` shortly afterwards, named after the cluster and its layout (for example `<cluster>-worker-4`) unless `name` was given.
 	Servers              []map[string]interface{} `json:"servers,omitempty"`
 	Success              *bool                    `json:"success,omitempty"`
 	AdditionalProperties map[string]interface{}   `json:",remain"`

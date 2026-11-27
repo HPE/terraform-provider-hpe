@@ -22,7 +22,9 @@ var _ MappedNullable = &DeleteClusterWorker200Response{}
 
 // DeleteClusterWorker200Response struct for DeleteClusterWorker200Response
 type DeleteClusterWorker200Response struct {
-	Success              *bool                  `json:"success,omitempty"`
+	Success *bool `json:"success,omitempty"`
+	// Set when the removal was not carried out directly: for example when an approval policy on the cluster has queued the request for approval, in which case the worker remains a member until it is approved.
+	Msg                  NullableString         `json:"msg,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
@@ -40,6 +42,9 @@ func (o DeleteClusterWorker200Response) ToMap() (map[string]interface{}, error) 
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Success) {
 		toSerialize["success"] = o.Success
+	}
+	if o.Msg.IsSet() {
+		toSerialize["msg"] = o.Msg.Get()
 	}
 
 	for key, value := range o.AdditionalProperties {

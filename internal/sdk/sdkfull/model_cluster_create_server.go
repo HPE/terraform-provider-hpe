@@ -25,7 +25,10 @@ type ClusterCreateServer struct {
 	Config     AddClusterWorkerRequestServerConfig      `json:"config"`
 	ServerType *AddClusterWorkerRequestServerServerType `json:"serverType,omitempty"`
 	// Name to be used for host(s) created in the cluster
-	Name               string                                           `json:"name"`
+	Name string `json:"name"`
+	// Optional description for the host being added with `POST /api/clusters/{clusterId}/servers`; on cluster creation the server takes the cluster's description.
+	Description        NullableString                                   `json:"description,omitempty"`
+	Cloud              *AddClusterWorkerRequestServerCloud              `json:"cloud,omitempty"`
 	Plan               AddClusterWorkerRequestServerPlan                `json:"plan"`
 	ServicePlanOptions *AddClusterWorkerRequestServerServicePlanOptions `json:"servicePlanOptions,omitempty"`
 	// The (optional) volumes parameter is for LV configuration, can create additional LVs at provision It should be passed as an array of Objects
@@ -50,7 +53,7 @@ type ClusterCreateServer struct {
 	Labels []string `json:"labels,omitempty"`
 	// Array of Host IPs and Names. This is used in conjunction with sshUsername and sshPassword/sshKeyPair to add existing hosts such as with HPE VM clusters.
 	SshHosts []AddClusterWorkerRequestServerSshHostsInner `json:"sshHosts,omitempty"`
-	// One existing host to add, by IP address or name, when a single node is added to a cluster on a Manual layout. `sshHosts` lists several; a cluster's masters and workers are `sshMasterHosts` and `sshWorkerHosts`.
+	// One existing host to add, by IP address, when a single node is added to a cluster on a Manual layout. `sshHosts` lists several; a cluster's masters and workers are `sshMasterHosts` and `sshWorkerHosts`.
 	SshHost *string `json:"sshHost,omitempty"`
 	// A string consisting of comma-separated master host IP addresses.
 	SshMasterHosts *string `json:"sshMasterHosts,omitempty"`
@@ -88,6 +91,12 @@ func (o ClusterCreateServer) ToMap() (map[string]interface{}, error) {
 		toSerialize["serverType"] = o.ServerType
 	}
 	toSerialize["name"] = o.Name
+	if o.Description.IsSet() {
+		toSerialize["description"] = o.Description.Get()
+	}
+	if !IsNil(o.Cloud) {
+		toSerialize["cloud"] = o.Cloud
+	}
 	toSerialize["plan"] = o.Plan
 	if !IsNil(o.ServicePlanOptions) {
 		toSerialize["servicePlanOptions"] = o.ServicePlanOptions

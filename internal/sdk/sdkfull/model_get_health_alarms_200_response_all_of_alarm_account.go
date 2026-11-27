@@ -17,18 +17,18 @@ import (
 	"encoding/json"
 )
 
-// checks if the ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup{}
+// checks if the GetHealthAlarms200ResponseAllOfAlarmAccount type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &GetHealthAlarms200ResponseAllOfAlarmAccount{}
 
-// ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup struct for ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup
-type ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup struct {
-	Id                   []string               `json:"id,omitempty"`
+// GetHealthAlarms200ResponseAllOfAlarmAccount struct for GetHealthAlarms200ResponseAllOfAlarmAccount
+type GetHealthAlarms200ResponseAllOfAlarmAccount struct {
+	Id                   *int64                 `json:"id,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
-type _ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup
+type _GetHealthAlarms200ResponseAllOfAlarmAccount GetHealthAlarms200ResponseAllOfAlarmAccount
 
-func (o ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup) MarshalJSON() ([]byte, error) {
+func (o GetHealthAlarms200ResponseAllOfAlarmAccount) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -36,7 +36,7 @@ func (o ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup) MarshalJSON
 	return json.Marshal(toSerialize)
 }
 
-func (o ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup) ToMap() (map[string]interface{}, error) {
+func (o GetHealthAlarms200ResponseAllOfAlarmAccount) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Id) {
 		toSerialize["id"] = o.Id
@@ -49,7 +49,7 @@ func (o ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup) ToMap() (ma
 	return toSerialize, nil
 }
 
-func (o *ClusterCreateServerConfigAnyOfOneOf2ControllerSecurityGroup) UnmarshalJSON(data []byte) (err error) {
+func (o *GetHealthAlarms200ResponseAllOfAlarmAccount) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }
 

@@ -25,7 +25,10 @@ type ClusterServerCreate struct {
 	Config     AddClusterWorkerRequestServerConfig      `json:"config"`
 	ServerType *AddClusterWorkerRequestServerServerType `json:"serverType,omitempty"`
 	// Name to be used for host(s) created in the cluster
-	Name               string                                           `json:"name"`
+	Name string `json:"name"`
+	// Optional description for the host being added with `POST /api/clusters/{clusterId}/servers`; on cluster creation the server takes the cluster's description.
+	Description        NullableString                                   `json:"description,omitempty"`
+	Cloud              *AddClusterWorkerRequestServerCloud              `json:"cloud,omitempty"`
 	Plan               AddClusterWorkerRequestServerPlan                `json:"plan"`
 	ServicePlanOptions *AddClusterWorkerRequestServerServicePlanOptions `json:"servicePlanOptions,omitempty"`
 	// The (optional) volumes parameter is for LV configuration, can create additional LVs at provision It should be passed as an array of Objects
@@ -88,6 +91,12 @@ func (o ClusterServerCreate) ToMap() (map[string]interface{}, error) {
 		toSerialize["serverType"] = o.ServerType
 	}
 	toSerialize["name"] = o.Name
+	if o.Description.IsSet() {
+		toSerialize["description"] = o.Description.Get()
+	}
+	if !IsNil(o.Cloud) {
+		toSerialize["cloud"] = o.Cloud
+	}
 	toSerialize["plan"] = o.Plan
 	if !IsNil(o.ServicePlanOptions) {
 		toSerialize["servicePlanOptions"] = o.ServicePlanOptions

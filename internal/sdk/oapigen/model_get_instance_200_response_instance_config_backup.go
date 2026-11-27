@@ -20,10 +20,11 @@ var _ MappedNullable = &GetInstance200ResponseInstanceConfigBackup{}
 
 // GetInstance200ResponseInstanceConfigBackup struct for GetInstance200ResponseInstanceConfigBackup
 type GetInstance200ResponseInstanceConfigBackup struct {
-	CreateBackup         *bool                  `json:"createBackup,omitempty"`
-	JobAction            *string                `json:"jobAction,omitempty"`
-	JobRetentionCount    *string                `json:"jobRetentionCount,omitempty"`
-	ProviderBackupType   NullableInt64          `json:"providerBackupType,omitempty"`
+	CreateBackup *bool   `json:"createBackup,omitempty"`
+	JobAction    *string `json:"jobAction,omitempty"`
+	// Number of backups the instance's backup job retains. The appliance writes an integer when it fills the backup settings from the tenant's defaults at provision time. The block is stored as the creating client sent it, so an instance created by a client that sent the count as a numeric string returns it as that string.
+	JobRetentionCount    *int32                 `json:"jobRetentionCount,omitempty"`
+	ProviderBackupType   *int64                 `json:"providerBackupType,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
@@ -48,8 +49,8 @@ func (o GetInstance200ResponseInstanceConfigBackup) ToMap() (map[string]interfac
 	if !IsNil(o.JobRetentionCount) {
 		toSerialize["jobRetentionCount"] = o.JobRetentionCount
 	}
-	if o.ProviderBackupType.IsSet() {
-		toSerialize["providerBackupType"] = o.ProviderBackupType.Get()
+	if !IsNil(o.ProviderBackupType) {
+		toSerialize["providerBackupType"] = o.ProviderBackupType
 	}
 
 	for key, value := range o.AdditionalProperties {

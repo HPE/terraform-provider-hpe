@@ -17,19 +17,19 @@ import (
 	"encoding/json"
 )
 
-// checks if the ClusterCreateServerTagsInner type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &ClusterCreateServerTagsInner{}
+// checks if the ListHosts200ResponseAllOfServersInnerServerGroup type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &ListHosts200ResponseAllOfServersInnerServerGroup{}
 
-// ClusterCreateServerTagsInner struct for ClusterCreateServerTagsInner
-type ClusterCreateServerTagsInner struct {
+// ListHosts200ResponseAllOfServersInnerServerGroup The cluster the host belongs to, when it belongs to one (an HVM hypervisor, a Kubernetes node). Absent for a host that is not a cluster member.
+type ListHosts200ResponseAllOfServersInnerServerGroup struct {
+	Id                   *int64                 `json:"id,omitempty"`
 	Name                 *string                `json:"name,omitempty"`
-	Value                *string                `json:"value,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
-type _ClusterCreateServerTagsInner ClusterCreateServerTagsInner
+type _ListHosts200ResponseAllOfServersInnerServerGroup ListHosts200ResponseAllOfServersInnerServerGroup
 
-func (o ClusterCreateServerTagsInner) MarshalJSON() ([]byte, error) {
+func (o ListHosts200ResponseAllOfServersInnerServerGroup) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -37,13 +37,13 @@ func (o ClusterCreateServerTagsInner) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o ClusterCreateServerTagsInner) ToMap() (map[string]interface{}, error) {
+func (o ListHosts200ResponseAllOfServersInnerServerGroup) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.Id) {
+		toSerialize["id"] = o.Id
+	}
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
-	}
-	if !IsNil(o.Value) {
-		toSerialize["value"] = o.Value
 	}
 
 	for key, value := range o.AdditionalProperties {
@@ -53,7 +53,7 @@ func (o ClusterCreateServerTagsInner) ToMap() (map[string]interface{}, error) {
 	return toSerialize, nil
 }
 
-func (o *ClusterCreateServerTagsInner) UnmarshalJSON(data []byte) (err error) {
+func (o *ListHosts200ResponseAllOfServersInnerServerGroup) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }
 

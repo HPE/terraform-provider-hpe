@@ -20,22 +20,29 @@ import (
 // checks if the ClusterLoadBalancerInstance type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ClusterLoadBalancerInstance{}
 
-// ClusterLoadBalancerInstance A load balancer virtual server to create for the cluster once it is provisioned. These are the entries the Morpheus UI and CLI send with a cluster that takes a load balancer, such as the Kubernetes API load balancer of an HKS Hybrid HA layout (port 6443, protocol tcp).
+// ClusterLoadBalancerInstance A load balancer virtual server to create for the cluster once it is provisioned, as the Morpheus UI and CLI send it with a cluster that takes a load balancer, such as the Kubernetes API load balancer of an HKS Hybrid HA layout (`vipPort` 6443, protocol tcp). Morpheus stores the entries on the cluster and applies the enabled ones after provisioning; the virtual server's own fields (`vipSticky`, `vipBalance`, `sslRedirectMode`, `vipPortRange`, `poolId`, `monitorId`, ...) are accepted as for any virtual server.
 type ClusterLoadBalancerInstance struct {
 	// Whether to apply this entry. Entries that are not enabled are ignored.
 	Enabled *bool `json:"enabled,omitempty"`
-	// The load balancer to create the virtual server on. The built-in ids `-4` (kube-vip), `-3` (Azure) and `-2` (Amazon ELB) have Morpheus create a load balancer of that type with the cluster.
-	LoadBalancerId *int64                                   `json:"loadBalancerId,omitempty"`
-	LoadBalancer   *ClusterLoadBalancerInstanceLoadBalancer `json:"loadBalancer,omitempty"`
+	// The load balancer to create the virtual server on. The built-in ids `-4` (kube-vip), `-3` (Azure) and `-2` (Amazon ELB) have Morpheus create a load balancer of that type with the cluster. When it is absent, `id` is used instead.
+	LoadBalancerId *int64 `json:"loadBalancerId,omitempty"`
+	// The load balancer, by id, when `loadBalancerId` is absent.
+	Id *int64 `json:"id,omitempty"`
+	// The name of a load balancer Morpheus creates for the cluster (the built-in ids); defaults to the cluster's name with a type suffix. Also the default for `vipName`.
+	Name *string `json:"name,omitempty"`
 	// An existing virtual server to update. Omit it, or send `-1`, to create one.
 	InstanceId *int64 `json:"instanceId,omitempty"`
-	// The virtual server's port. `vipPort` is accepted as well.
+	// The virtual server's port. Without it the virtual server has no port.
+	VipPort *int32 `json:"vipPort,omitempty"`
+	// The node or service port the entry is keyed on. It is the default for `backendPort`; it is not the virtual server's port, which is `vipPort`.
 	Port *int32 `json:"port,omitempty"`
 	// The port on the cluster's nodes. Defaults to `port`.
 	BackendPort *int32 `json:"backendPort,omitempty"`
-	// The virtual server's protocol.
+	// The virtual server's protocol: `tcp`, `http` or `https` for the built-in and HAProxy types; other load balancer types accept their own values. When it is absent the virtual server has no protocol and is handled as `http` for SSL. `protocol` is accepted as well.
 	VipProtocol *string `json:"vipProtocol,omitempty"`
-	// The virtual IP address. Omit it to lease one from `vipPool`.
+	// The virtual server's protocol, when `vipProtocol` is absent.
+	Protocol *string `json:"protocol,omitempty"`
+	// The virtual IP address. When `vipPool` is set, an address leased from the pool is used instead.
 	VipAddress *string `json:"vipAddress,omitempty"`
 	// The network pool to lease the virtual IP address from.
 	VipPool *int64 `json:"vipPool,omitempty"`
@@ -43,10 +50,14 @@ type ClusterLoadBalancerInstance struct {
 	VipShared *bool `json:"vipShared,omitempty"`
 	// Whether the virtual server is reachable externally. The strings `on` and `off` are accepted as well.
 	ExternalAddress *bool `json:"externalAddress,omitempty"`
-	// The virtual server's name. Defaults to the cluster's name.
+	// The virtual server's name. Defaults to `name`, then to the cluster's name.
 	VipName *string `json:"vipName,omitempty"`
 	// The virtual server's hostname.
 	VipHostname *string `json:"vipHostname,omitempty"`
+	// The scheme recorded on a load balancer Morpheus creates for the cluster (the built-in ids).
+	VipScheme *string `json:"vipScheme,omitempty"`
+	// The virtual server's service access setting.
+	ServiceAccess *string `json:"serviceAccess,omitempty"`
 	// The SSL certificate, by id, for `https`.
 	SslCert              *int64                 `json:"sslCert,omitempty"`
 	Description          *string                `json:"description,omitempty"`
@@ -71,11 +82,17 @@ func (o ClusterLoadBalancerInstance) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.LoadBalancerId) {
 		toSerialize["loadBalancerId"] = o.LoadBalancerId
 	}
-	if !IsNil(o.LoadBalancer) {
-		toSerialize["loadBalancer"] = o.LoadBalancer
+	if !IsNil(o.Id) {
+		toSerialize["id"] = o.Id
+	}
+	if !IsNil(o.Name) {
+		toSerialize["name"] = o.Name
 	}
 	if !IsNil(o.InstanceId) {
 		toSerialize["instanceId"] = o.InstanceId
+	}
+	if !IsNil(o.VipPort) {
+		toSerialize["vipPort"] = o.VipPort
 	}
 	if !IsNil(o.Port) {
 		toSerialize["port"] = o.Port
@@ -85,6 +102,9 @@ func (o ClusterLoadBalancerInstance) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.VipProtocol) {
 		toSerialize["vipProtocol"] = o.VipProtocol
+	}
+	if !IsNil(o.Protocol) {
+		toSerialize["protocol"] = o.Protocol
 	}
 	if !IsNil(o.VipAddress) {
 		toSerialize["vipAddress"] = o.VipAddress
@@ -103,6 +123,12 @@ func (o ClusterLoadBalancerInstance) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.VipHostname) {
 		toSerialize["vipHostname"] = o.VipHostname
+	}
+	if !IsNil(o.VipScheme) {
+		toSerialize["vipScheme"] = o.VipScheme
+	}
+	if !IsNil(o.ServiceAccess) {
+		toSerialize["serviceAccess"] = o.ServiceAccess
 	}
 	if !IsNil(o.SslCert) {
 		toSerialize["sslCert"] = o.SslCert

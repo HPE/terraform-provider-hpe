@@ -21,10 +21,36 @@ import (
 // checks if the ListHealthAlarms200ResponseAllOfAlarmsInner type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ListHealthAlarms200ResponseAllOfAlarmsInner{}
 
-// ListHealthAlarms200ResponseAllOfAlarmsInner struct for ListHealthAlarms200ResponseAllOfAlarmsInner
+// ListHealthAlarms200ResponseAllOfAlarmsInner An alarm raised against an appliance resource, as `GET /api/health/alarms` lists them. The fields beyond `id` and `name` are what the API renders for each alarm.
 type ListHealthAlarms200ResponseAllOfAlarmsInner struct {
-	Id                   *int64                 `json:"id,omitempty"`
-	Name                 *string                `json:"name,omitempty"`
+	Id *int64 `json:"id,omitempty"`
+	// The alarm's message.
+	Name    *string                                             `json:"name,omitempty"`
+	Account *ListHealthAlarms200ResponseAllOfAlarmsInnerAccount `json:"account,omitempty"`
+	// The alarm's category; a plugin's alarms carry the plugin's own category, for example `sdn.alarm.<networkServerId>`.
+	Category         NullableString `json:"category,omitempty"`
+	NotificationType NullableString `json:"notificationType,omitempty"`
+	// When the alarm was raised.
+	StartDate NullableTime `json:"startDate,omitempty"`
+	// When the alarm was cleared, when it has been.
+	EndDate          NullableTime   `json:"endDate,omitempty"`
+	Status           NullableString `json:"status,omitempty"`
+	StatusMessage    NullableString `json:"statusMessage,omitempty"`
+	CauseMessage     NullableString `json:"causeMessage,omitempty"`
+	RuleType         NullableString `json:"ruleType,omitempty"`
+	ResolveMessage   NullableString `json:"resolveMessage,omitempty"`
+	Active           NullableBool   `json:"active,omitempty"`
+	Acknowledged     NullableBool   `json:"acknowledged,omitempty"`
+	AcknowledgedDate NullableTime   `json:"acknowledgedDate,omitempty"`
+	// Who acknowledged the alarm: the id of the Morpheus user, as a string, for an alarm acknowledged in Morpheus; the source system's value for a synced alarm.
+	AcknowledgedByUser NullableString `json:"acknowledgedByUser,omitempty"`
+	ResourceId         NullableInt64  `json:"resourceId,omitempty"`
+	ResourceName       NullableString `json:"resourceName,omitempty"`
+	RefStatus          NullableString `json:"refStatus,omitempty"`
+	RefName            NullableString `json:"refName,omitempty"`
+	// The type of the object the alarm refers to, for example `ComputeZone` or `ComputeServer`.
+	RefType              NullableString         `json:"refType,omitempty"`
+	RefId                NullableInt64          `json:"refId,omitempty"`
 	DateCreated          *time.Time             `json:"dateCreated,omitempty"`
 	LastUpdated          *time.Time             `json:"lastUpdated,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
@@ -47,6 +73,66 @@ func (o ListHealthAlarms200ResponseAllOfAlarmsInner) ToMap() (map[string]interfa
 	}
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
+	}
+	if !IsNil(o.Account) {
+		toSerialize["account"] = o.Account
+	}
+	if o.Category.IsSet() {
+		toSerialize["category"] = o.Category.Get()
+	}
+	if o.NotificationType.IsSet() {
+		toSerialize["notificationType"] = o.NotificationType.Get()
+	}
+	if o.StartDate.IsSet() {
+		toSerialize["startDate"] = o.StartDate.Get()
+	}
+	if o.EndDate.IsSet() {
+		toSerialize["endDate"] = o.EndDate.Get()
+	}
+	if o.Status.IsSet() {
+		toSerialize["status"] = o.Status.Get()
+	}
+	if o.StatusMessage.IsSet() {
+		toSerialize["statusMessage"] = o.StatusMessage.Get()
+	}
+	if o.CauseMessage.IsSet() {
+		toSerialize["causeMessage"] = o.CauseMessage.Get()
+	}
+	if o.RuleType.IsSet() {
+		toSerialize["ruleType"] = o.RuleType.Get()
+	}
+	if o.ResolveMessage.IsSet() {
+		toSerialize["resolveMessage"] = o.ResolveMessage.Get()
+	}
+	if o.Active.IsSet() {
+		toSerialize["active"] = o.Active.Get()
+	}
+	if o.Acknowledged.IsSet() {
+		toSerialize["acknowledged"] = o.Acknowledged.Get()
+	}
+	if o.AcknowledgedDate.IsSet() {
+		toSerialize["acknowledgedDate"] = o.AcknowledgedDate.Get()
+	}
+	if o.AcknowledgedByUser.IsSet() {
+		toSerialize["acknowledgedByUser"] = o.AcknowledgedByUser.Get()
+	}
+	if o.ResourceId.IsSet() {
+		toSerialize["resourceId"] = o.ResourceId.Get()
+	}
+	if o.ResourceName.IsSet() {
+		toSerialize["resourceName"] = o.ResourceName.Get()
+	}
+	if o.RefStatus.IsSet() {
+		toSerialize["refStatus"] = o.RefStatus.Get()
+	}
+	if o.RefName.IsSet() {
+		toSerialize["refName"] = o.RefName.Get()
+	}
+	if o.RefType.IsSet() {
+		toSerialize["refType"] = o.RefType.Get()
+	}
+	if o.RefId.IsSet() {
+		toSerialize["refId"] = o.RefId.Get()
 	}
 	if !IsNil(o.DateCreated) {
 		toSerialize["dateCreated"] = o.DateCreated

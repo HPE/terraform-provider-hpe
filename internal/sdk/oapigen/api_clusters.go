@@ -909,7 +909,12 @@ func (r ApiDeleteClusterWorkerRequest) Execute() (*DeleteClusterWorker200Respons
 /*
 DeleteClusterWorker Delete a Worker
 
-This endpoint deletes a specified worker from a specified cluster.
+This endpoint deletes a specified worker from a specified cluster, draining the node first.
+
+Only Kubernetes clusters remove a member this way. For other cluster types (for example HVM or
+Docker) the request is refused with `400` and a `msg` stating that the cluster type
+`does not support direct removal`; remove the host as a server instead (`DELETE /api/servers/{id}`).
+A failed node is not drained: the request succeeds without removing it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param clusterId The ID of the cluster

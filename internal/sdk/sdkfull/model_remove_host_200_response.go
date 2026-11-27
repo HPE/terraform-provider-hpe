@@ -17,19 +17,20 @@ import (
 	"encoding/json"
 )
 
-// checks if the ClusterCreateServerNetwork type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &ClusterCreateServerNetwork{}
+// checks if the RemoveHost200Response type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &RemoveHost200Response{}
 
-// ClusterCreateServerNetwork struct for ClusterCreateServerNetwork
-type ClusterCreateServerNetwork struct {
-	// The primary management interface name to establish a management bridge (i.e. eth0,ens192,bond0,etc)
-	Name                 string                 `json:"name"`
+// RemoveHost200Response struct for RemoveHost200Response
+type RemoveHost200Response struct {
+	Success *bool `json:"success,omitempty"`
+	// Set when the removal awaits approval.
+	Msg                  *string                `json:"msg,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
-type _ClusterCreateServerNetwork ClusterCreateServerNetwork
+type _RemoveHost200Response RemoveHost200Response
 
-func (o ClusterCreateServerNetwork) MarshalJSON() ([]byte, error) {
+func (o RemoveHost200Response) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -37,9 +38,14 @@ func (o ClusterCreateServerNetwork) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o ClusterCreateServerNetwork) ToMap() (map[string]interface{}, error) {
+func (o RemoveHost200Response) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["name"] = o.Name
+	if !IsNil(o.Success) {
+		toSerialize["success"] = o.Success
+	}
+	if !IsNil(o.Msg) {
+		toSerialize["msg"] = o.Msg
+	}
 
 	for key, value := range o.AdditionalProperties {
 		toSerialize[key] = value
@@ -48,7 +54,7 @@ func (o ClusterCreateServerNetwork) ToMap() (map[string]interface{}, error) {
 	return toSerialize, nil
 }
 
-func (o *ClusterCreateServerNetwork) UnmarshalJSON(data []byte) (err error) {
+func (o *RemoveHost200Response) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }
 

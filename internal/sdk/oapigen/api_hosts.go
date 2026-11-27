@@ -1108,7 +1108,7 @@ func (r ApiRemoveHostRequest) Force(force string) ApiRemoveHostRequest {
 	return r
 }
 
-func (r ApiRemoveHostRequest) Execute() (*RemoveExecuteSchedules200Response, *http.Response, error) {
+func (r ApiRemoveHostRequest) Execute() (*RemoveHost200Response, *http.Response, error) {
 	return r.ApiService.RemoveHostExecute(r)
 }
 
@@ -1131,13 +1131,13 @@ func (a *HostsAPIService) RemoveHost(ctx context.Context, id UpdateHostIdParamet
 
 // Execute executes the request
 //
-//	@return RemoveExecuteSchedules200Response
-func (a *HostsAPIService) RemoveHostExecute(r ApiRemoveHostRequest) (*RemoveExecuteSchedules200Response, *http.Response, error) {
+//	@return RemoveHost200Response
+func (a *HostsAPIService) RemoveHostExecute(r ApiRemoveHostRequest) (*RemoveHost200Response, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodDelete
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *RemoveExecuteSchedules200Response
+		localVarReturnValue *RemoveHost200Response
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "HostsAPIService.RemoveHost")

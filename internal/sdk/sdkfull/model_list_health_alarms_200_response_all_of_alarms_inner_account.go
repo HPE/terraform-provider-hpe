@@ -17,18 +17,18 @@ import (
 	"encoding/json"
 )
 
-// checks if the ClusterCreateServerConfigAnyOfOneOf2WorkerPlan type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &ClusterCreateServerConfigAnyOfOneOf2WorkerPlan{}
+// checks if the ListHealthAlarms200ResponseAllOfAlarmsInnerAccount type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &ListHealthAlarms200ResponseAllOfAlarmsInnerAccount{}
 
-// ClusterCreateServerConfigAnyOfOneOf2WorkerPlan struct for ClusterCreateServerConfigAnyOfOneOf2WorkerPlan
-type ClusterCreateServerConfigAnyOfOneOf2WorkerPlan struct {
+// ListHealthAlarms200ResponseAllOfAlarmsInnerAccount struct for ListHealthAlarms200ResponseAllOfAlarmsInnerAccount
+type ListHealthAlarms200ResponseAllOfAlarmsInnerAccount struct {
 	Id                   *int64                 `json:"id,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
-type _ClusterCreateServerConfigAnyOfOneOf2WorkerPlan ClusterCreateServerConfigAnyOfOneOf2WorkerPlan
+type _ListHealthAlarms200ResponseAllOfAlarmsInnerAccount ListHealthAlarms200ResponseAllOfAlarmsInnerAccount
 
-func (o ClusterCreateServerConfigAnyOfOneOf2WorkerPlan) MarshalJSON() ([]byte, error) {
+func (o ListHealthAlarms200ResponseAllOfAlarmsInnerAccount) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -36,7 +36,7 @@ func (o ClusterCreateServerConfigAnyOfOneOf2WorkerPlan) MarshalJSON() ([]byte, e
 	return json.Marshal(toSerialize)
 }
 
-func (o ClusterCreateServerConfigAnyOfOneOf2WorkerPlan) ToMap() (map[string]interface{}, error) {
+func (o ListHealthAlarms200ResponseAllOfAlarmsInnerAccount) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Id) {
 		toSerialize["id"] = o.Id
@@ -49,7 +49,7 @@ func (o ClusterCreateServerConfigAnyOfOneOf2WorkerPlan) ToMap() (map[string]inte
 	return toSerialize, nil
 }
 
-func (o *ClusterCreateServerConfigAnyOfOneOf2WorkerPlan) UnmarshalJSON(data []byte) (err error) {
+func (o *ListHealthAlarms200ResponseAllOfAlarmsInnerAccount) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }
 

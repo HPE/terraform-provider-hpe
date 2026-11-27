@@ -17,21 +17,19 @@ import (
 	"encoding/json"
 )
 
-// checks if the ClusterCreateServerSshHostsInner type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &ClusterCreateServerSshHostsInner{}
+// checks if the AddBaremetalHost200ResponseServerServerGroup type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &AddBaremetalHost200ResponseServerServerGroup{}
 
-// ClusterCreateServerSshHostsInner struct for ClusterCreateServerSshHostsInner
-type ClusterCreateServerSshHostsInner struct {
-	// Host IP
-	Ip *string `json:"ip,omitempty"`
-	// Host Name
+// AddBaremetalHost200ResponseServerServerGroup The cluster the host belongs to, when it belongs to one (an HVM hypervisor, a Kubernetes node). Absent for a host that is not a cluster member.
+type AddBaremetalHost200ResponseServerServerGroup struct {
+	Id                   *int64                 `json:"id,omitempty"`
 	Name                 *string                `json:"name,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
-type _ClusterCreateServerSshHostsInner ClusterCreateServerSshHostsInner
+type _AddBaremetalHost200ResponseServerServerGroup AddBaremetalHost200ResponseServerServerGroup
 
-func (o ClusterCreateServerSshHostsInner) MarshalJSON() ([]byte, error) {
+func (o AddBaremetalHost200ResponseServerServerGroup) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -39,10 +37,10 @@ func (o ClusterCreateServerSshHostsInner) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o ClusterCreateServerSshHostsInner) ToMap() (map[string]interface{}, error) {
+func (o AddBaremetalHost200ResponseServerServerGroup) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Ip) {
-		toSerialize["ip"] = o.Ip
+	if !IsNil(o.Id) {
+		toSerialize["id"] = o.Id
 	}
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
@@ -55,7 +53,7 @@ func (o ClusterCreateServerSshHostsInner) ToMap() (map[string]interface{}, error
 	return toSerialize, nil
 }
 
-func (o *ClusterCreateServerSshHostsInner) UnmarshalJSON(data []byte) (err error) {
+func (o *AddBaremetalHost200ResponseServerServerGroup) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }
 

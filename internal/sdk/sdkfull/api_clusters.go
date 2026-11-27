@@ -2298,7 +2298,12 @@ func (r ApiDeleteClusterWorkerRequest) Execute() (*DeleteClusterWorker200Respons
 /*
 DeleteClusterWorker Delete a Worker
 
-This endpoint deletes a specified worker from a specified cluster.
+This endpoint deletes a specified worker from a specified cluster, draining the node first.
+
+Only Kubernetes clusters remove a member this way. For other cluster types (for example HVM or
+Docker) the request is refused with `400` and a `msg` stating that the cluster type
+`does not support direct removal`; remove the host as a server instead (`DELETE /api/servers/{id}`).
+A failed node is not drained: the request succeeds without removing it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param clusterId The ID of the cluster
@@ -3582,6 +3587,41 @@ type ApiGetClusterHistoryRequest struct {
 	ctx        context.Context
 	ApiService *ClustersAPIService
 	clusterId  int64
+	max        *int64
+	offset     *int64
+	sort       *string
+	direction  *string
+	phrase     *string
+}
+
+// Maximum number of records to return
+func (r ApiGetClusterHistoryRequest) Max(max int64) ApiGetClusterHistoryRequest {
+	r.max = &max
+	return r
+}
+
+// Offset records, the number of records to skip, for paginating requests
+func (r ApiGetClusterHistoryRequest) Offset(offset int64) ApiGetClusterHistoryRequest {
+	r.offset = &offset
+	return r
+}
+
+// The process property to sort by. Entries have no &#x60;name&#x60;; the default is the start date.
+func (r ApiGetClusterHistoryRequest) Sort(sort string) ApiGetClusterHistoryRequest {
+	r.sort = &sort
+	return r
+}
+
+// Sort direction. The default lists the newest entries first.
+func (r ApiGetClusterHistoryRequest) Direction(direction string) ApiGetClusterHistoryRequest {
+	r.direction = &direction
+	return r
+}
+
+// Search phrase for partial matches on name or description
+func (r ApiGetClusterHistoryRequest) Phrase(phrase string) ApiGetClusterHistoryRequest {
+	r.phrase = &phrase
+	return r
 }
 
 func (r ApiGetClusterHistoryRequest) Execute() (*GetClusterHistory200Response, *http.Response, error) {
@@ -3628,6 +3668,33 @@ func (a *ClustersAPIService) GetClusterHistoryExecute(r ApiGetClusterHistoryRequ
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.max != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "max", r.max, "form", "")
+	} else {
+		var defaultValue int64 = 25
+		r.max = &defaultValue
+	}
+	if r.offset != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "offset", r.offset, "form", "")
+	} else {
+		var defaultValue int64 = 0
+		r.offset = &defaultValue
+	}
+	if r.sort != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "sort", r.sort, "form", "")
+	} else {
+		var defaultValue string = "startDate"
+		r.sort = &defaultValue
+	}
+	if r.direction != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "direction", r.direction, "form", "")
+	} else {
+		var defaultValue string = "desc"
+		r.direction = &defaultValue
+	}
+	if r.phrase != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "phrase", r.phrase, "form", "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
