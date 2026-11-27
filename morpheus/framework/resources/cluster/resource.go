@@ -15,7 +15,8 @@ import (
 
 // Ensure provider defined types fully satisfy framework interfaces.
 var (
-	_ resource.Resource = &Resource{}
+	_ resource.Resource                   = &Resource{}
+	_ resource.ResourceWithValidateConfig = &Resource{}
 )
 
 func NewResource() resource.Resource {
@@ -42,6 +43,22 @@ func (r *Resource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = ClusterResourceSchema(ctx)
+}
+
+// ValidateConfig runs the cluster-type checks that need no API call.
+func (r *Resource) ValidateConfig(
+	ctx context.Context,
+	req resource.ValidateConfigRequest,
+	resp *resource.ValidateConfigResponse,
+) {
+	var config ClusterModel
+
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	resp.Diagnostics.Append(validateHKSConfig(ctx, config, true)...)
 }
 
 func checkStatusDone(status string, targetStatuses []string, errorStatuses []string) error {

@@ -37,7 +37,7 @@ func TestUnitExternalClusterImportRead(t *testing.T) {
 
 	configuration := sdk.NewConfiguration()
 	configuration.Servers = sdk.ServerConfigurations{{URL: server.URL}}
-	state, _, found, diagnostics := getClusterAsState(context.Background(), 5, sdk.NewAPIClient(configuration), ClusterModel{})
+	state, _, found, diagnostics := getClusterAsState(context.Background(), 5, sdk.NewAPIClient(configuration), ClusterModel{}, true)
 	if diagnostics.HasError() || !found {
 		t.Fatalf("read failed: found=%v diagnostics=%v", found, diagnostics)
 	}

@@ -79,7 +79,7 @@ type GetClusterMasters200ResponseMastersInner struct {
 	MaxCpu                   *int64                                                      `json:"maxCpu,omitempty"`
 	HourlyPrice              *float32                                                    `json:"hourlyPrice,omitempty"`
 	SourceImage              NullableGetClusterMasters200ResponseMastersInnerSourceImage `json:"sourceImage,omitempty"`
-	ServerOs                 NullableString                                              `json:"serverOs,omitempty"`
+	ServerOs                 *GetClusterMasters200ResponseMastersInnerServerOs           `json:"serverOs,omitempty"`
 	Volumes                  []GetClusterMasters200ResponseMastersInnerVolumesInner      `json:"volumes,omitempty"`
 	Controllers              []map[string]interface{}                                    `json:"controllers,omitempty"`
 	Interfaces               []GetClusterMasters200ResponseMastersInnerInterfacesInner   `json:"interfaces,omitempty"`
@@ -277,8 +277,8 @@ func (o GetClusterMasters200ResponseMastersInner) ToMap() (map[string]interface{
 	if o.SourceImage.IsSet() {
 		toSerialize["sourceImage"] = o.SourceImage.Get()
 	}
-	if o.ServerOs.IsSet() {
-		toSerialize["serverOs"] = o.ServerOs.Get()
+	if !IsNil(o.ServerOs) {
+		toSerialize["serverOs"] = o.ServerOs
 	}
 	if !IsNil(o.Volumes) {
 		toSerialize["volumes"] = o.Volumes

@@ -43,3 +43,17 @@ func NewHvmClusterServerConfigAsAnyOf(
 		AddClusterRequestClusterServerConfigAnyOfOneOf6: cfg,
 	}
 }
+
+// NewHksClusterServerConfig returns the typed server.config variant of an
+// HKS cluster create ("Configuration for HKS cluster servers").
+func NewHksClusterServerConfig() *sdk.AddClusterRequestClusterServerConfigAnyOfOneOf4 {
+	return &sdk.AddClusterRequestClusterServerConfigAnyOfOneOf4{}
+}
+
+func NewHksClusterServerConfigAsAnyOf(
+	cfg *sdk.AddClusterRequestClusterServerConfigAnyOfOneOf4,
+) sdk.AddClusterRequestClusterServerConfigAnyOf {
+	return sdk.AddClusterRequestClusterServerConfigAnyOf{
+		AddClusterRequestClusterServerConfigAnyOfOneOf4: cfg,
+	}
+}

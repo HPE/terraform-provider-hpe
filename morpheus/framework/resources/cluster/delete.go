@@ -45,6 +45,9 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 	// asks Morpheus to leave the cluster's resources alone (see
 	// externalKubernetesDeleteParams).
 	deleteReq := applyDeleteParams(client.ClustersAPI.DeleteCluster(ctx, id), data)
+	if usesHKSManual(ctx, data) {
+		deleteReq = hksDeleteRequest(deleteReq)
+	}
 	result, hresp, err := deleteReq.Execute()
 	if err := errfmt.CheckDeleted(result, err, hresp); err != nil {
 		resp.Diagnostics.AddError(

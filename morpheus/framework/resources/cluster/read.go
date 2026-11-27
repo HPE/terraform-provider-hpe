@@ -55,7 +55,7 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		return
 	}
 
-	state, read, found, diag := getClusterAsState(ctx, data.Id.ValueInt64(), client, data)
+	state, read, found, diag := getClusterAsState(ctx, data.Id.ValueInt64(), client, data, true)
 	if resp.Diagnostics.Append(diag...); resp.Diagnostics.HasError() {
 		return
 	}
@@ -153,11 +153,16 @@ type clusterRead struct {
 	apiConfig map[string]any
 }
 
+// getClusterAsState reads the cluster into state. refresh is true from Read:
+// it is the only read that may record the appliance's membership of an HKS
+// cluster over the configured one (see readHKSConfig); after Create or Update
+// the configured attributes must come back as planned.
 func getClusterAsState(
 	ctx context.Context,
 	id int64,
 	client *sdk.APIClient,
 	plan ClusterModel,
+	refresh bool,
 ) (ClusterModel, clusterRead, bool, diag.Diagnostics) {
 	var state ClusterModel
 	var read clusterRead
@@ -225,6 +230,17 @@ func getClusterAsState(
 
 	// timeout
 	state.Timeouts = plan.Timeouts
+
+	// remove_unmanaged_nodes is a provider-side setting: carried from the plan.
+	state.RemoveUnmanagedNodes = plan.RemoveUnmanagedNodes
+
+	// HKS: the bootstrap settings come from the plan, the workers from Morpheus.
+	configHKS, configDiags := readHKSConfig(ctx, client, id, plan, refresh)
+	diags.Append(configDiags...)
+	if diags.HasError() {
+		return state, read, false, diags
+	}
+	state.ConfigHks = configHKS
 
 	// handle different types of cluster configs...
 	switch {
@@ -566,6 +582,7 @@ func buildReadClusterServer(
 			"network_interfaces":       plan.Server.NetworkInterfaces,
 			"security_groups":          plan.Server.SecurityGroups,
 			"service_plan_id":          plan.Server.ServicePlanId,
+			"software_raid_enabled":    plan.Server.SoftwareRaidEnabled,
 			"ssh_port":                 plan.Server.SshPort,
 			"ssh_password_wo":          plan.Server.SshPasswordWo, // write-only
 			"ssh_password_wo_version":  plan.Server.SshPasswordWoVersion,

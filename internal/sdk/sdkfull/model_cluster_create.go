@@ -34,6 +34,8 @@ type ClusterCreate struct {
 	Config *ClusterCreateConfig `json:"config,omitempty"`
 	Layout ClusterCreateLayout  `json:"layout"`
 	Server ClusterCreateServer  `json:"server"`
+	// Load balancer virtual servers to create for the cluster once it is provisioned, as the Morpheus UI and CLI send them. An HKS layout that takes a Kubernetes API load balancer (the Hybrid HA layouts) takes one entry, for port 6443. Only entries with `enabled` true are applied.
+	LbInstances []ClusterCreateLbInstancesInner `json:"lbInstances,omitempty"`
 	// Automatically Power on VMs
 	AutoRecoverPowerState *bool `json:"autoRecoverPowerState,omitempty"`
 	// Optional Workflow Id desired to be run
@@ -70,6 +72,9 @@ func (o ClusterCreate) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["layout"] = o.Layout
 	toSerialize["server"] = o.Server
+	if !IsNil(o.LbInstances) {
+		toSerialize["lbInstances"] = o.LbInstances
+	}
 	if !IsNil(o.AutoRecoverPowerState) {
 		toSerialize["autoRecoverPowerState"] = o.AutoRecoverPowerState
 	}

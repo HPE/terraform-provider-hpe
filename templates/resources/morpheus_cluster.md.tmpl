@@ -10,8 +10,9 @@ description: |-
 
 The `hpe_morpheus_cluster` resource is used to provision and manage various cluster types in HPE Morpheus.
 
--> Currently HVM clusters and the registration of existing Kubernetes clusters are supported.  We have static `config` schemas for the following:<br>
+-> Currently HVM clusters, HPE Kubernetes Service (HKS) clusters on existing machines, and the registration of existing Kubernetes clusters are supported.  We have static `config` schemas for the following:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;- HVM: `config_hvm`<br>
+&nbsp;&nbsp;&nbsp;&nbsp;- HPE Kubernetes Service (HKS) on existing machines: `config_hks`<br>
 &nbsp;&nbsp;&nbsp;&nbsp;- External Kubernetes: `config_external_kubernetes`<br>
 
 ## HVM Cluster
@@ -29,6 +30,41 @@ on Morpheus 9.0.x with an HVM 1.x layout, omitting it makes every host fail to b
 appliance fix is available. The provider does not make it required, because the API does not.
 
 ~> **Terraform 1.14 caveat.** Terraform 1.14 silently ignores unknown attribute names nested inside a single-nested attribute such as `config_hvm`. A misspelled field name (for example `dns_1` instead of `dns1`) passes `terraform validate` and `terraform plan` without any error or warning on affected CLI versions, so the intended value is quietly dropped and the cluster is built without it. Double-check the spelling of `config_hvm` fields against the schema below. (See also the provider README.)
+
+## HKS Cluster
+
+The `config_hks` static config block provisions an HPE Kubernetes Service (HKS) cluster. The `manual`
+block installs HKS over SSH onto machines that already exist, using an HKS layout with the **Manual**
+provision type and a Manual service plan.
+
+The layout selected with `layout_id` decides what the cluster needs. The provider reads it at plan time
+and again before creating the cluster:
+
+| Layout | `master_hosts` | `worker_hosts` | `load_balancer` | `image_server_enabled` |
+|--------|----------------|----------------|-----------------|------------------------|
+| HKS Kubernetes _x_ Cluster | exactly 1 | at least 3 | not allowed | not allowed |
+| HKS Kubernetes _x_ HA Cluster | exactly 3 | at least 3 | not allowed | not allowed |
+| HKS Kubernetes _x_ Hybrid Cluster | exactly 1 | at least 1 | not allowed | allowed |
+| HKS Kubernetes _x_ Hybrid HA Cluster | exactly 3 | at least 1 | **required** | allowed |
+
+Morpheus holds a cluster to the layout's worker count — the number its own form asks for: it creates the
+cluster only with that many workers and does not remove a worker from a cluster that has no more than
+that. More can be added at any time; the provider checks the count at plan time. A machine can be listed
+only once, as a master or a worker. SSH access uses `server.ssh_username` with either
+`server.ssh_key_pair_id` or `server.ssh_password_wo`; the same credentials are used for every host.
+`server.ssh_hosts` is not used: hosts are listed by role in `config_hks.manual`.
+
+-> Use an **ed25519** key pair for the machines. The appliance's SSH client signs with an RSA key using
+SHA-1 (`ssh-rsa`), which Ubuntu 24.04 refuses by default, and the install then fails with *Auth fail for
+methods 'publickey,password'*.
+
+{{tffile "examples/resources/morpheus_cluster/example_hks.tf"}}
+
+A Hybrid HA cluster, with an API load balancer and the image server for an air-gapped bootstrap:
+
+{{tffile "examples/resources/morpheus_cluster/example_hks_hybrid_ha.tf"}}
+
+-> Deleting an HKS cluster keeps its machines: they existed before the cluster and are not removed.
 
 ## External Kubernetes cluster
 
@@ -90,6 +126,26 @@ Below is an example of provisioning a HVM cluster using the dynamic `config` blo
 ~> Changing `layout_id` forces the cluster to be **replaced** (destroyed and recreated). A layout reassignment in Morpheus only re-points the cluster's server group at the new layout; it does not reconfigure, re-provision, or roll the existing hosts, so it is not a safely idempotent in-place update that Terraform can converge to. The provider therefore treats a `layout_id` change as a replacement rather than an in-place update.
 
 -> If a cluster's layout is changed out-of-band (for example, through the Morpheus UI), a subsequent `terraform plan` will detect the changed `layout_id` and propose a destructive replacement. Running `terraform apply -refresh-only` updates Terraform state to the observed `layout_id`, but it does **not** converge on its own: the configuration still specifies the old `layout_id`, so the next plan proposes the replacement again. To durably reconcile without recreating the cluster, either update `layout_id` in your configuration to match the reassigned layout, or add `lifecycle { ignore_changes = [layout_id, config_hvm] }` to the resource.
+
+## Scaling HKS clusters
+
+-> Workers of an HKS cluster can be added and removed **in place** by changing
+`config_hks.manual.worker_hosts`. Workers are matched by IP address, so removing an address removes
+exactly that node; Morpheus cordons and drains it first, and the machine itself is kept. New workers are
+added before any is removed, using the cluster's SSH settings. A worker removed outside Terraform shows as
+drift on the next plan and is added back. Adding a worker to a cluster that uses `server.ssh_password_wo`
+needs the password to still be in the configuration. Any other change to `config_hks`, such as the
+masters, CIDRs, or load balancer, **destroys and recreates the cluster**.
+
+`worker_hosts` is the set of workers Terraform manages, not necessarily every worker in the cluster. A
+worker added outside Terraform -- through the Morpheus UI, say -- is **left in place** by default: it is not
+in `worker_hosts`, it appears in the computed `worker_hosts_all`, and every plan names it in a warning
+while it is there. To manage it, add its address to `worker_hosts`. To have Terraform remove such workers
+instead, set `remove_unmanaged_nodes = true`: the configured set is then the whole membership, a refresh
+records the extra worker in `worker_hosts`, the plan shows its removal, and the next apply cordons, drains
+and removes it. With that setting, an apply that would both add and remove workers is refused: a configured
+host that Morpheus reports under a different address looks like one of each, and the wrong node could be
+drained. Add first and remove in a later apply.
 
 ## Scaling HVM 2.0 clusters
 

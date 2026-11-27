@@ -114,6 +114,29 @@ plans a **replacement** of the registration; a credential changed on the applian
 is reported as a warning on the next plan (the provider compares a digest, never the value).
 Destroying the resource only **unregisters** the cluster from the appliance: the Kubernetes cluster
 itself, and the workloads on it, are left running.
+
+### `hpe_morpheus_cluster`: HPE Kubernetes Service clusters on existing machines (MORPH-21288)
+
+The new `config_hks` block creates an HPE Kubernetes Service (HKS) cluster on machines that already
+exist, over SSH, using an HKS layout of the **Manual** provision type (standard, HA, Hybrid and Hybrid
+HA). It takes the Kubernetes settings (the pod and service CIDRs, the registry integration, the image
+server for an air-gapped bootstrap), the API load balancer the Hybrid HA layouts need, and the
+existing masters and workers by IP address; the layout decides how many masters are required, the
+worker count the cluster is held to and which options apply, and the provider checks the
+configuration against it at plan time. SSH access,
+LVM, the data device and the new `server.software_raid_enabled` are set on `server`. Deleting the
+cluster keeps the machines.
+
+Changing `config_hks.manual.worker_hosts` adds or removes workers **in place**: a new address is
+joined to the cluster before any is removed, and a removed address is cordoned and drained first; any
+other change to the block replaces the cluster. `worker_hosts` is the set of workers Terraform
+manages: a worker added outside Terraform is left in place, listed in the computed
+`worker_hosts_all` and named by a warning on every plan. Setting the new `remove_unmanaged_nodes`
+(default `false`) makes the configured set the whole membership instead — the plan shows the extra
+worker's removal and the next apply drains and removes it — and refuses an apply that would both add
+and remove workers, since a configured host reporting a different address would look like one of
+each.
+
 ### `hpe_morpheus_cypher_secret` rebuilt on the plugin framework; object mode; a secret can stay out of state (MORPH-21043, MORPH-21127)
 
 The resource and its data source move from the legacy SDK to the plugin framework. The schema is
@@ -261,6 +284,12 @@ several images share a name and type, the "multiple images were returned" error 
 ids, so the lookup can be narrowed with `filter_type` or made by `id`.
 
 ## Bug fixes
+
+### `hpe_morpheus_cluster`: `server.lvm_enabled` was not applied
+
+The API reads the setting as the string `on`, and a boolean is not read, so `lvm_enabled = true` had
+no effect unless the server had more than one volume. It is now sent in the form the API reads, for
+every cluster type; the attribute stays a boolean.
 
 ### `hpe_morpheus_service_plan`: memory ranges on Morpheus 9.1 (MORPH-21130)
 

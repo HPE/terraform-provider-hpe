@@ -234,12 +234,18 @@ func sameIDs(a, b []int64) bool {
 }
 
 // ModifyPlan plans a replacement when server.ssh_password_wo changed (or its
-// deprecated marker did), and reports a warning when a host's stored SSH
-// password was changed on the appliance (see wodigest drift detection).
+// deprecated marker did), reports a warning when a host's stored SSH
+// password was changed on the appliance (see wodigest drift detection), and
+// checks an HKS cluster against its layout.
 func (r *Resource) ModifyPlan(
 	ctx context.Context,
 	req resource.ModifyPlanRequest,
 	resp *resource.ModifyPlanResponse,
 ) {
 	wo.ModifyPlan(ctx, req, resp)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	r.validateHKSPlan(ctx, req, resp)
 }

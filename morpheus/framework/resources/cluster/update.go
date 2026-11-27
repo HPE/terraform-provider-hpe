@@ -35,8 +35,13 @@ func (r *Resource) Update(
 		return
 	}
 
-	// Get timeout from HCL if set, the default is 45 minutes
-	updateTimeout, diags := plan.Timeouts.Update(ctx, 45*time.Minute)
+	// Get timeout from HCL if set, the default is 45 minutes (90 for HKS,
+	// where an update may add workers)
+	defaultTimeout := 45 * time.Minute
+	if usesHKS(plan) {
+		defaultTimeout = hksDefaultTimeout
+	}
+	updateTimeout, diags := plan.Timeouts.Update(ctx, defaultTimeout)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -220,6 +225,22 @@ func (r *Resource) Update(
 		return
 	}
 
+	// HKS manual workers are the one in-place config_hks change. On failure
+	// the prior state is kept, and a re-apply resumes the reconciliation.
+	if usesHKSManual(ctx, plan) {
+		var config ClusterModel
+
+		resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		resp.Diagnostics.Append(reconcileHKSWorkers(ctx, client, id, state, plan, config)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
 	// The SSH password cannot be updated (a change replaces the cluster); an
 	// update planned through write_only_revision only records the digests of
 	// the configured values -- the one-time upgrade from a provider without
@@ -242,7 +263,7 @@ func (r *Resource) Update(
 			// values that would reappear as spurious diffs. The host-profile
 			// reconcile failure is still surfaced through the diagnostics.
 			if rb, _, found, rdiag := getClusterAsState(
-				ctx, id, client, plan,
+				ctx, id, client, plan, false,
 			); found && !rdiag.HasError() {
 				resp.Diagnostics.Append(resp.State.Set(ctx, &rb)...)
 			} else {
@@ -255,7 +276,7 @@ func (r *Resource) Update(
 		}
 	}
 
-	updatedState, read, found, diag := getClusterAsState(ctx, id, client, plan)
+	updatedState, read, found, diag := getClusterAsState(ctx, id, client, plan, false)
 	if resp.Diagnostics.Append(diag...); resp.Diagnostics.HasError() {
 		return
 	}
