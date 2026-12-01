@@ -77,7 +77,7 @@ func TestUnitReadPermissionsLeavesOutTheOwner(t *testing.T) {
 			All:     sdk.PtrBool(false),
 			Account: &sdk.GetServicePlans200ResponseServicePlanPermissionsResourcePermissionsAccount{Id: sdk.PtrInt64(1)},
 			Sites: []sdk.GetServicePlans200ResponseServicePlanPermissionsResourcePermissionsSitesInner{
-				{Id: sdk.PtrInt64(7), Name: sdk.PtrString("Zodiac")},
+				{Id: sdk.PtrInt64(7), Name: sdk.PtrString("Example Group")},
 			},
 		},
 	}
