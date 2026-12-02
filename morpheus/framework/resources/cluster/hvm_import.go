@@ -131,7 +131,7 @@ func importHVMServer(ctx context.Context, client *sdk.APIClient, clusterID int64
 		values[name] = value
 	}
 	managed, md := newSSHHostsSet(ctx, entries)
-	all, ad := newSSHHostsAllSet(ctx, hosts)
+	all, ad := newSSHHostsAllSet(ctx, entries)
 	diags.Append(md...)
 	diags.Append(ad...)
 	values["ssh_hosts"], values["ssh_hosts_all"] = managed, all

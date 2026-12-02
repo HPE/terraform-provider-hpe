@@ -194,8 +194,8 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 							"worker_hosts": schema.SetAttribute{
 								ElementType:         types.StringType,
 								Required:            true,
-								Description:         "IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.",
-								MarkdownDescription: "IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.",
+								Description:         "IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. Workers are removed one at a time. A removal waits while the appliance is still draining or removing that worker, or a worker its history does not name as another, for about 15 minutes in all per worker, and is requested again once the appliance has finished without removing it or, after that time, every 3 minutes; if the cluster's history cannot be read, there is no wait and the removal is requested every 3 minutes. The apply fails after 5 requests for a worker. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.",
+								MarkdownDescription: "IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. Workers are removed one at a time. A removal waits while the appliance is still draining or removing that worker, or a worker its history does not name as another, for about 15 minutes in all per worker, and is requested again once the appliance has finished without removing it or, after that time, every 3 minutes; if the cluster's history cannot be read, there is no wait and the removal is requested every 3 minutes. The apply fails after 5 requests for a worker. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.",
 								Validators: []validator.Set{
 									setvalidator.SizeAtLeast(1),
 									setvalidator.ValueStringsAre(networkAddressValidator{}),
@@ -204,8 +204,11 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 							"worker_hosts_all": schema.SetAttribute{
 								ElementType:         types.StringType,
 								Computed:            true,
-								Description:         "Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`. Read from the appliance on every refresh and after every apply.",
-								MarkdownDescription: "Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`. Read from the appliance on every refresh and after every apply.",
+								Description:         "Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`: a worker in `worker_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply; a plan shows it with the workers `worker_hosts` removes and adds. A worker added to `worker_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+								MarkdownDescription: "Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`: a worker in `worker_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply; a plan shows it with the workers `worker_hosts` removes and adds. A worker added to `worker_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+								PlanModifiers: []planmodifier.Set{
+									hksWorkerHostsAllPlan(),
+								},
 							},
 						},
 						CustomType: ManualType{
@@ -371,8 +374,11 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 			},
 			"cpu_placement_mode": schema.StringAttribute{
 				Computed:            true,
-				Description:         "Cluster CPU placement mode",
-				MarkdownDescription: "Cluster CPU placement mode",
+				Description:         "The cluster's CPU placement mode as the appliance reports it. Read only; an update keeps the recorded value.",
+				MarkdownDescription: "The cluster's CPU placement mode as the appliance reports it. Read only; an update keeps the recorded value.",
+				PlanModifiers: []planmodifier.String{
+					stateOnUpdate(),
+				},
 			},
 			"description": schema.StringAttribute{
 				Optional:            true,
@@ -583,8 +589,11 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 							},
 						},
 						Computed:            true,
-						Description:         "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`. Read from the appliance on every refresh and after every apply; unset for other cluster types.",
-						MarkdownDescription: "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`. Read from the appliance on every refresh and after every apply; unset for other cluster types.",
+						Description:         "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`: a host in `ssh_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply, and shown in a plan with the hosts `ssh_hosts` removes, adds and renames; unset for other cluster types. A host added to `ssh_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+						MarkdownDescription: "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`: a host in `ssh_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply, and shown in a plan with the hosts `ssh_hosts` removes, adds and renames; unset for other cluster types. A host added to `ssh_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+						PlanModifiers: []planmodifier.Set{
+							hvmHostsAllPlan(),
+						},
 					},
 					"ssh_key_pair_id": schema.Int64Attribute{
 						Optional:            true,

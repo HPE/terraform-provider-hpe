@@ -402,7 +402,7 @@ resource unregisters the cluster from Morpheus and leaves it running. (see [belo
 
 ### Read-Only
 
-- `cpu_placement_mode` (String) Cluster CPU placement mode
+- `cpu_placement_mode` (String) The cluster's CPU placement mode as the appliance reports it. Read only; an update keeps the recorded value.
 - `id` (Number) The ID of the cluster
 - `service_url` (String)
 - `uuid` (String)
@@ -443,7 +443,7 @@ after the cluster is created, so a change replaces the cluster.
 
 Read-Only:
 
-- `ssh_hosts_all` (Attributes Set) Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`. Read from the appliance on every refresh and after every apply; unset for other cluster types. (see [below for nested schema](#nestedatt--server--ssh_hosts_all))
+- `ssh_hosts_all` (Attributes Set) Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`: a host in `ssh_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply, and shown in a plan with the hosts `ssh_hosts` removes, adds and renames; unset for other cluster types. A host added to `ssh_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh. (see [below for nested schema](#nestedatt--server--ssh_hosts_all))
 
 <a id="nestedatt--server--network_interfaces"></a>
 ### Nested Schema for `server.network_interfaces`
@@ -543,11 +543,11 @@ Optional:
 Required:
 
 - `master_hosts` (Set of String) IP addresses of the existing master hosts. The count must match the layout: 1, or 3 for HA layouts.
-- `worker_hosts` (Set of String) IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.
+- `worker_hosts` (Set of String) IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. Workers are removed one at a time. A removal waits while the appliance is still draining or removing that worker, or a worker its history does not name as another, for about 15 minutes in all per worker, and is requested again once the appliance has finished without removing it or, after that time, every 3 minutes; if the cluster's history cannot be read, there is no wait and the removal is requested every 3 minutes. The apply fails after 5 requests for a worker. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.
 
 Read-Only:
 
-- `worker_hosts_all` (Set of String) Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`. Read from the appliance on every refresh and after every apply.
+- `worker_hosts_all` (Set of String) Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`: a worker in `worker_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply; a plan shows it with the workers `worker_hosts` removes and adds. A worker added to `worker_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.
 
 
 <a id="nestedatt--config_hks--load_balancer"></a>

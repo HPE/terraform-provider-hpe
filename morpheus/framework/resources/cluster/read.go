@@ -206,6 +206,7 @@ func getClusterAsState(
 
 	// top-level fields
 	state.Id = convert.Int64ToType(cluster.Id)
+	state.CpuPlacementMode = types.StringPointerValue(cluster.CpuPlacementMode.Get())
 
 	clusterTypeName := ""
 	if clusterType := cluster.Type.Get(); clusterType != nil && clusterType.Name != nil {

@@ -165,6 +165,140 @@ func withoutServerHosts(ctx context.Context, value types.Object) attr.Value {
 	return result
 }
 
+// hvmHostsAllPlan is the plan modifier of server.ssh_hosts_all. A computed
+// attribute is unknown in the plan of any update, which reads as every host
+// being removed and replaced; the value is predictable instead. A change to
+// ssh_hosts removes, adds and renames the same hosts here (by address; an
+// added host with its address in canonical form and its configured name,
+// which is how the read records a host in ssh_hosts, whichever of the host's
+// addresses the appliance reports first); any other update keeps the
+// recorded list. A recorded list that does not carry a removed or renamed
+// host under its configured address cannot be planned from, and the list is
+// left unknown. A host that joins or leaves outside Terraform between the
+// refresh and the apply shows afterwards, as drift.
+func hvmHostsAllPlan() planmodifier.Set {
+	return hvmHostsAllModifier{}
+}
+
+type hvmHostsAllModifier struct{}
+
+func (hvmHostsAllModifier) Description(_ context.Context) string {
+	return "Planned from the change to ssh_hosts: the hosts it removes, adds and renames are removed, added and " +
+		"renamed here; any other update keeps the recorded list. A host added under an address other than the one " +
+		"it is already listed under appears under both until the next refresh."
+}
+
+func (m hvmHostsAllModifier) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (hvmHostsAllModifier) PlanModifySet(ctx context.Context, req planmodifier.SetRequest, resp *planmodifier.SetResponse) {
+	// Creating or destroying, already known, or never read: nothing to plan from.
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || !req.PlanValue.IsUnknown() || req.StateValue.IsNull() {
+		return
+	}
+	// Without config_hvm the hosts are no longer managed in place, and the
+	// read records no ssh_hosts_all.
+	var configHvm ConfigHvmValue
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("config_hvm"), &configHvm)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if configHvm.IsNull() {
+		resp.PlanValue = types.SetNull(SshHostsAllValue{}.Type(ctx))
+
+		return
+	}
+	hostsPath := req.Path.ParentPath().AtName("ssh_hosts")
+	var prior, planned types.Set
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, hostsPath, &prior)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, hostsPath, &planned)...)
+	if resp.Diagnostics.HasError() || planned.IsUnknown() {
+		return
+	}
+	value, diags := plannedHVMHostsAll(ctx, req.StateValue, prior, planned)
+	resp.Diagnostics.Append(diags...)
+	if !diags.HasError() {
+		resp.PlanValue = value
+	}
+}
+
+// plannedHVMHostsAll applies the change from prior to planned ssh_hosts to
+// all, the recorded ssh_hosts_all. An entry whose address is not known yet
+// leaves the list unknown.
+func plannedHVMHostsAll(ctx context.Context, all, prior, planned types.Set) (types.Set, diag.Diagnostics) {
+	priorEntries, diags := decodeSSHHosts(ctx, prior)
+	plannedEntries, plannedDiags := decodeSSHHosts(ctx, planned)
+	diags.Append(plannedDiags...)
+	if diags.HasError() {
+		return all, diags
+	}
+	for _, entry := range plannedEntries {
+		if entry.unknown {
+			return types.SetUnknown(SshHostsAllValue{}.Type(ctx)), diags
+		}
+	}
+	priorHosts, plannedHosts := sshHostsByAddress(priorEntries), sshHostsByAddress(plannedEntries)
+
+	recordedAddresses := make(map[netip.Addr]bool, len(all.Elements()))
+	for _, element := range all.Elements() {
+		if host, ok := element.(SshHostsAllValue); ok {
+			if address, valid := parseHostAddress(host.Ip.ValueString()); valid {
+				recordedAddresses[address] = true
+			}
+		}
+	}
+	unknown := types.SetUnknown(SshHostsAllValue{}.Type(ctx))
+
+	// Removed, added and renamed hosts are replaced by what the plan says.
+	changed := make(map[netip.Addr]bool)
+	var replaced []sshHostEntry
+	for address := range priorHosts {
+		if _, keep := plannedHosts[address]; !keep {
+			if !recordedAddresses[address] {
+				return unknown, diags
+			}
+			changed[address] = true
+		}
+	}
+	for address, entry := range plannedHosts {
+		if before, had := priorHosts[address]; !had || before.name != entry.name {
+			if had && !recordedAddresses[address] {
+				return unknown, diags
+			}
+			changed[address] = true
+			replaced = append(replaced, entry)
+		}
+	}
+	sort.Slice(replaced, func(i, j int) bool { return replaced[i].address.Less(replaced[j].address) })
+
+	elements := make([]attr.Value, 0, len(all.Elements())+len(replaced))
+	for _, element := range all.Elements() {
+		host, ok := element.(SshHostsAllValue)
+		if !ok {
+			return all, diags
+		}
+		if address, valid := parseHostAddress(host.Ip.ValueString()); !valid || !changed[address] {
+			elements = append(elements, element)
+		}
+	}
+	for _, entry := range replaced {
+		value, valueDiags := NewSshHostsAllValue(SshHostsAllValue{}.AttributeTypes(ctx), map[string]attr.Value{
+			"ip":   types.StringValue(entry.address.String()),
+			"name": types.StringValue(entry.name),
+		})
+		diags.Append(valueDiags...)
+		if diags.HasError() {
+			return all, diags
+		}
+		elements = append(elements, value)
+	}
+	result, setDiags := types.SetValue(SshHostsAllValue{}.Type(ctx), elements)
+	diags.Append(setDiags...)
+
+	return result, diags
+}
+
 // hvmHostsRequiresReplace is the plan modifier of server.ssh_hosts: a change
 // to the set replaces the cluster, as it always did, unless the cluster is an
 // HVM cluster, whose hosts are added and removed in place.
@@ -349,18 +483,16 @@ func newSSHHostsSet(ctx context.Context, entries []sshHostEntry) (types.Set, dia
 	return set, diags
 }
 
-// newSSHHostsAllSet builds a server.ssh_hosts_all value.
-func newSSHHostsAllSet(ctx context.Context, hosts []hvmHost) (types.Set, diag.Diagnostics) {
+// newSSHHostsAllSet builds a server.ssh_hosts_all value: each host under its
+// entry's address in canonical form, with the entry's name.
+func newSSHHostsAllSet(ctx context.Context, entries []sshHostEntry) (types.Set, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
-	values := make([]attr.Value, 0, len(hosts))
-	for _, host := range hosts {
-		if len(host.addresses) == 0 {
-			continue
-		}
+	values := make([]attr.Value, 0, len(entries))
+	for _, entry := range entries {
 		value, valueDiags := NewSshHostsAllValue(SshHostsAllValue{}.AttributeTypes(ctx), map[string]attr.Value{
-			"ip":   types.StringValue(host.addresses[0].String()),
-			"name": types.StringValue(host.name),
+			"ip":   types.StringValue(entry.address.String()),
+			"name": types.StringValue(entry.name),
 		})
 		diags.Append(valueDiags...)
 		if diags.HasError() {
@@ -529,6 +661,28 @@ func readHVMHostsIntoServer(
 		}
 	}
 
+	if !refresh && !plan.Server.SshHostsAll.IsNull() && !plan.Server.SshHostsAll.IsUnknown() && !all.Equal(plan.Server.SshHostsAll) {
+		// The apply's read differs from what the plan promised.
+		plannedEntries, managedEntries := hvmHostsAllByAddress(plan.Server.SshHostsAll), hvmHostsAllByAddress(all)
+		configured, configuredDiags := decodeSSHHosts(ctx, managed)
+		diags.Append(configuredDiags...)
+		if diags.HasError() {
+			return server, nil, diags
+		}
+		managedAddresses := make(map[netip.Addr]bool, len(configured))
+		for _, entry := range configured {
+			managedAddresses[entry.address] = true
+		}
+		if outside, within := hostListDrift(plannedEntries, managedEntries, managedAddresses); len(within) == 0 && len(outside) > 0 {
+			diags.AddAttributeWarning(hvmSSHHostsPath, "Cluster hosts differ from the plan",
+				fmt.Sprintf("Cluster %d: ssh_hosts_all differs from what the plan showed by %s: a host joined or left "+
+					"the cluster outside Terraform while the apply ran, or a host added to ssh_hosts is one the "+
+					"appliance already listed under another of its addresses. ssh_hosts_all is recorded as planned; "+
+					"the next refresh reports the cluster's hosts.", clusterID, strings.Join(outside, ", ")))
+			all = plan.Server.SshHostsAll
+		}
+	}
+
 	server.SshHosts = managed
 	server.SshHostsAll = all
 	if len(unmanaged) > 0 {
@@ -540,6 +694,26 @@ func readHVMHostsIntoServer(
 	}
 
 	return server, departed, diags
+}
+
+// hvmHostsAllByAddress indexes an ssh_hosts_all value by address, each entry
+// described as "ip (name)" so that a rename counts as a difference.
+func hvmHostsAllByAddress(value types.Set) map[netip.Addr]string {
+	result := map[netip.Addr]string{}
+	if value.IsNull() || value.IsUnknown() {
+		return result
+	}
+	for _, element := range value.Elements() {
+		host, ok := element.(SshHostsAllValue)
+		if !ok {
+			continue
+		}
+		if address, valid := parseHostAddress(host.Ip.ValueString()); valid {
+			result[address] = fmt.Sprintf("%s (%s)", host.Ip.ValueString(), host.Name.ValueString())
+		}
+	}
+
+	return result
 }
 
 // departedHVMHosts names the hosts of prior that managed, the membership the
@@ -567,7 +741,10 @@ func departedHVMHosts(ctx context.Context, prior, managed types.Set) ([]string, 
 // ssh_hosts to record (managed), every host (all) and a description of the
 // hosts that are not in prior (unmanaged). A configured host keeps its
 // configured address spelling and takes the appliance's name, so a rename on
-// the appliance shows as drift. managed is prior's hosts that the appliance
+// the appliance shows as drift; in all it is listed under its configured
+// address, whichever of its addresses the appliance reports first, so that a
+// change to ssh_hosts finds it there (see hvmHostsAllPlan), and any other
+// host under the address the appliance reports. managed is prior's hosts that the appliance
 // still has, so a configured host that is gone shows as drift and is
 // re-added, and a host Terraform never configured stays out of ssh_hosts and
 // out of the next apply's removals; with authoritative set, managed is every
@@ -602,6 +779,7 @@ func readHVMHosts(
 	}
 
 	managedEntries := make([]sshHostEntry, 0, len(hosts))
+	allEntries := make([]sshHostEntry, 0, len(hosts))
 	for _, host := range hosts {
 		if len(host.addresses) == 0 {
 			continue
@@ -615,6 +793,11 @@ func readHVMHosts(
 				break
 			}
 		}
+		listed := sshHostEntry{address: host.addresses[0], spelling: host.addresses[0].String(), name: host.name, valid: true}
+		if known {
+			listed.address, listed.spelling = entry.address, entry.address.String()
+		}
+		allEntries = append(allEntries, listed)
 
 		switch {
 		case known:
@@ -638,7 +821,7 @@ func readHVMHosts(
 
 	managed, setDiags := newSSHHostsSet(ctx, managedEntries)
 	diags.Append(setDiags...)
-	all, allDiags := newSSHHostsAllSet(ctx, hosts)
+	all, allDiags := newSSHHostsAllSet(ctx, allEntries)
 	diags.Append(allDiags...)
 	sort.Strings(unmanaged)
 

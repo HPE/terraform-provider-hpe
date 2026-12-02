@@ -24,8 +24,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/cluster"
 	sdkv2morpheus "github.com/HPE/terraform-provider-hpe/morpheus/sdkv2"
@@ -235,23 +237,30 @@ func TestUnitTerraformHKSLifecycle(t *testing.T) {
 						),
 					},
 					{
+						// A rename leaves the workers alone, and the plan says so:
+						// worker_hosts_all is kept, not "known after apply".
 						Config:           hksConfig(url, layout, "renamed", "", workers),
-						ConfigPlanChecks: expectInPlace(),
+						ConfigPlanChecks: expectInPlaceWithWorkers(workers),
 						Check:            resource.TestCheckNoResourceAttr(hksResourceName, "description"),
 					},
 					{
 						// Replacing a worker's address swaps that worker in place.
 						Config:           hksConfig(url, layout, "renamed", "", swapped),
-						ConfigPlanChecks: expectInPlace(),
+						ConfigPlanChecks: expectInPlaceWithWorkers(swapped),
 						Check:            appliance.expectWorkers(swapped),
 					},
 					{
-						// Any other bootstrap change, such as a master address, replaces the cluster.
+						// Any other bootstrap change, such as a master address, replaces the
+						// cluster, and the replacement's computed values are not taken from
+						// the prior state: Terraform plans the replacement with no prior state.
 						Config: strings.Replace(hksConfig(url, layout, "renamed", "", swapped),
 							`"192.0.2.11"`, `"192.0.2.19"`, 1),
 						ConfigPlanChecks: resource.ConfigPlanChecks{
 							PreApply: []plancheck.PlanCheck{
 								plancheck.ExpectResourceAction(hksResourceName, plancheck.ResourceActionDestroyBeforeCreate),
+								plancheck.ExpectUnknownValue(hksResourceName, tfjsonpath.New("cpu_placement_mode")),
+								plancheck.ExpectUnknownValue(hksResourceName,
+									tfjsonpath.New("config_hks").AtMapKey("manual").AtMapKey("worker_hosts_all")),
 							},
 						},
 					},
@@ -278,9 +287,10 @@ func TestUnitTerraformHKSWorkerChanges(t *testing.T) {
 				Check:  appliance.expectWorkers("192.0.2.21,192.0.2.22,192.0.2.23,192.0.2.24"),
 			},
 			{
-				// Remove a middle worker: exactly that node goes.
+				// Remove a middle worker: exactly that node goes, and the plan
+				// says so, in worker_hosts_all too.
 				Config:           hksConfig(url, hksSingle, "hks", "test", "192.0.2.21,192.0.2.23,192.0.2.24"),
-				ConfigPlanChecks: expectInPlace(),
+				ConfigPlanChecks: expectInPlaceWithWorkers("192.0.2.21,192.0.2.23,192.0.2.24"),
 				Check: resource.ComposeTestCheckFunc(
 					appliance.expectWorkers("192.0.2.21,192.0.2.23,192.0.2.24"),
 					func(*terraform.State) error {
@@ -295,7 +305,7 @@ func TestUnitTerraformHKSWorkerChanges(t *testing.T) {
 			{
 				// Add a worker: it uses the cluster's SSH settings and the next name.
 				Config:           hksConfig(url, hksSingle, "hks", "test", "192.0.2.21,192.0.2.23,192.0.2.24,192.0.2.25"),
-				ConfigPlanChecks: expectInPlace(),
+				ConfigPlanChecks: expectInPlaceWithWorkers("192.0.2.21,192.0.2.23,192.0.2.24,192.0.2.25"),
 				Check: resource.ComposeTestCheckFunc(
 					appliance.expectWorkers("192.0.2.21,192.0.2.23,192.0.2.24,192.0.2.25"),
 					func(*terraform.State) error {
@@ -324,7 +334,7 @@ func TestUnitTerraformHKSWorkerChanges(t *testing.T) {
 				// A worker removed outside Terraform shows as drift and is re-added.
 				PreConfig:        func() { appliance.dropWorker("192.0.2.23") },
 				Config:           hksConfig(url, hksSingle, "hks", "test", "192.0.2.21,192.0.2.23,192.0.2.24,192.0.2.25"),
-				ConfigPlanChecks: expectInPlace(),
+				ConfigPlanChecks: expectInPlaceWithWorkers("192.0.2.21,192.0.2.23,192.0.2.24,192.0.2.25"),
 				Check:            appliance.expectWorkers("192.0.2.21,192.0.2.24,192.0.2.25,192.0.2.23"),
 			},
 			{
@@ -354,12 +364,13 @@ func TestUnitTerraformHKSWorkerChanges(t *testing.T) {
 }
 
 // After an apply, the read that records the cluster's workers can fail. Then
-// worker_hosts_all is recorded as the configured worker_hosts, with a
-// warning, and the next refresh reads the appliance's workers. The failure
-// is armed to land on exactly that read: the one after the list that
-// satisfied the create wait or the add-worker wait. An unmanaged worker
-// makes the appliance's list one longer than the configured one, so the
-// recorded count tells which list was used.
+// worker_hosts_all is recorded as what was planned (after a create, where
+// nothing was, the configured worker_hosts), with a warning, and the next
+// refresh reads the appliance's workers. The failure is armed to land on
+// exactly that read: the one after the list that satisfied the create wait or
+// the add-worker wait. An unmanaged worker makes the appliance's list one
+// longer than the configured one, so the recorded count tells which list was
+// used.
 func TestUnitTerraformHKSWorkerListUnreadableAfterApply(t *testing.T) {
 	requireTerraform(t)
 
@@ -416,17 +427,19 @@ func TestUnitTerraformHKSWorkerListUnreadableAfterApply(t *testing.T) {
 			{
 				// The same after an in-place worker change: the add-worker wait
 				// is satisfied by the list that shows the new worker ready; the
-				// read after it fails.
+				// read after it fails. The plan knew worker_hosts_all (the
+				// recorded four plus the added worker, the unmanaged one kept),
+				// and that is what is recorded.
 				PreConfig: func() {
 					appliance.workerListOutcomes = nil
 					appliance.failWorkerListAfterAdd = true
 				},
 				Config:           hksConfig(url, hksSingle, "hks", "test", "192.0.2.21,192.0.2.22,192.0.2.23,192.0.2.24"),
-				ConfigPlanChecks: expectInPlace(),
+				ConfigPlanChecks: expectInPlaceWithWorkers("192.0.2.21,192.0.2.22,192.0.2.23,192.0.2.30,192.0.2.24"),
 				Check: resource.ComposeTestCheckFunc(
 					appliance.expectWorkers("192.0.2.21,192.0.2.22,192.0.2.23,192.0.2.30,192.0.2.24"),
 					resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts.#", "4"),
-					resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts_all.#", "4"),
+					resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts_all.#", "5"),
 					consumedAfterReadyList,
 				),
 			},
@@ -565,6 +578,346 @@ func TestUnitTerraformHKSWorkerRemovalReissued(t *testing.T) {
 	})
 }
 
+// drainOutlivesRetries is how many retry windows the fake's drain spans in
+// the removal tests. The fake advances a removal by history reads, and the
+// provider reads the history once per retry window, so the count is exact
+// whatever the poll and retry durations are: without the hold, the removal
+// would be issued this many more times while the job runs.
+const drainOutlivesRetries = 3
+
+// The appliance runs a removal as a queued job whose drain alone may take
+// minutes; the worker stays listed, with a running drainNode process in the
+// cluster's history, until the job deletes it. The retry must wait for that
+// job rather than put a second, concurrent removal under it.
+func TestUnitTerraformHKSWorkerRemovalWaitsForTheDrain(t *testing.T) {
+	requireTerraform(t)
+	cluster.SetHKSWorkerTimingForTest(t, 50*time.Millisecond, 150*time.Millisecond, 5)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	appliance.drainReads = drainOutlivesRetries
+	url := appliance.start()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+				Check:  appliance.expectWorkers(hksWorkerHosts(4)),
+			},
+			{
+				Config:           hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				ConfigPlanChecks: expectInPlace(),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers(hksWorkerHosts(3)),
+					func(*terraform.State) error {
+						if appliance.deleteCalls != 1 || fmt.Sprint(appliance.removed) != "[192.0.2.24]" {
+							return fmt.Errorf("deleteCalls = %d, removed = %v; want one removal issued and followed to its end",
+								appliance.deleteCalls, appliance.removed)
+						}
+
+						return nil
+					},
+				),
+			},
+		},
+	})
+}
+
+// A removal already running when the apply starts (a previous apply's, cut
+// short) is adopted: the worker it is removing is not requested again.
+func TestUnitTerraformHKSWorkerRemovalAdopted(t *testing.T) {
+	requireTerraform(t)
+	cluster.SetHKSWorkerTimingForTest(t, 50*time.Millisecond, 150*time.Millisecond, 5)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	appliance.drainReads = drainOutlivesRetries
+	url := appliance.start()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+				Check:  appliance.expectWorkers(hksWorkerHosts(4)),
+			},
+			{
+				PreConfig: func() {
+					appliance.startWorkerRemoval("192.0.2.24")
+					appliance.deleteCalls = 0
+				},
+				Config:           hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				ConfigPlanChecks: expectInPlace(),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers(hksWorkerHosts(3)),
+					func(*terraform.State) error {
+						if appliance.deleteCalls != 0 || fmt.Sprint(appliance.removed) != "[192.0.2.24]" {
+							return fmt.Errorf("deleteCalls = %d, removed = %v; the running removal must be adopted, not re-requested",
+								appliance.deleteCalls, appliance.removed)
+						}
+
+						return nil
+					},
+				),
+			},
+		},
+	})
+}
+
+// A removal process stuck in the cluster's history must not park the retry
+// forever: past the hold limit the removal is issued again, and the attempts
+// still run out with the observed state.
+func TestUnitTerraformHKSWorkerRemovalStuckProcess(t *testing.T) {
+	requireTerraform(t)
+	cluster.SetHKSWorkerTimingForTest(t, 50*time.Millisecond, 150*time.Millisecond, 2)
+	cluster.SetHKSWorkerRemoveHoldForTest(t, 400*time.Millisecond)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	appliance.stuckRemoval = true
+	url := appliance.start()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+			},
+			{
+				PreConfig: func() { appliance.deleteCalls = 0 },
+				Config:    hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				// The report names the drain still running, with what the
+				// appliance recorded for it.
+				ExpectError: regexp.MustCompile(`(?s)accepted\s+the\s+removal\s+2\s+times.*drainNode\s+\(status\s+running\):\s+` +
+					`Warning:\s+ignoring\s+DaemonSet`),
+			},
+		},
+	})
+	if appliance.deleteCalls != 2 {
+		t.Fatalf("deleteCalls = %d; the hold limit must let the retry proceed past a stuck process", appliance.deleteCalls)
+	}
+}
+
+// The plan promises worker_hosts_all (see hksWorkerHostsAllPlan). A worker
+// that joins the cluster outside Terraform between the plan and the apply's
+// read-back is not the provider's doing: the apply records the planned list,
+// with a warning, rather than ending in Terraform's "inconsistent result",
+// and the next refresh reports the joiner.
+func TestUnitTerraformHKSWorkerJoinsDuringApply(t *testing.T) {
+	requireTerraform(t)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	url := appliance.start()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				Check:  appliance.expectWorkers(hksWorkerHosts(3)),
+			},
+			{
+				PreConfig:        func() { appliance.joinDuringApply = "192.0.2.40" },
+				Config:           hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+				ConfigPlanChecks: expectInPlaceWithWorkers(hksWorkerHosts(4)),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers(hksWorkerHosts(4)+",192.0.2.40"),
+					// Recorded as planned: the joiner is not in it yet.
+					resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts_all.#", "4"),
+				),
+			},
+			{
+				// The next refresh reports the joiner, and plans nothing.
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts_all.#", "5"),
+			},
+		},
+	})
+}
+
+// A worker joins during the apply and the read after the apply fails too:
+// the planned list is recorded, with the warning, and the next refresh reads
+// the appliance's workers; nothing stale outlives it.
+func TestUnitTerraformHKSWorkerJoinsDuringApplyListUnreadable(t *testing.T) {
+	requireTerraform(t)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	url := appliance.start()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				Check:  appliance.expectWorkers(hksWorkerHosts(3)),
+			},
+			{
+				PreConfig: func() {
+					appliance.joinDuringApply = "192.0.2.40"
+					appliance.failWorkerListAfterAdd = true
+				},
+				Config:           hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+				ConfigPlanChecks: expectInPlaceWithWorkers(hksWorkerHosts(4)),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers(hksWorkerHosts(4)+",192.0.2.40"),
+					resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts_all.#", "4"),
+				),
+			},
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts_all.#", "5"),
+			},
+		},
+	})
+}
+
+// A configured worker address respelled (an IPv6 address written another
+// way) is the same worker: nothing is added or removed, and worker_hosts_all
+// is planned with the new spelling, which is how the read records a
+// configured worker.
+func TestUnitTerraformHKSWorkerRespelled(t *testing.T) {
+	requireTerraform(t)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	url := appliance.start()
+	const workers = "2001:db8::21,2001:db8::22,2001:db8::23"
+	const respelled = "2001:db8::21,2001:DB8:0:0:0:0:0:22,2001:db8::23"
+	var added int
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", workers),
+				Check:  appliance.expectWorkers(workers),
+			},
+			{
+				PreConfig:        func() { added = len(appliance.added) },
+				Config:           hksConfig(url, hksSingle, "hks", "test", respelled),
+				ConfigPlanChecks: expectInPlaceWithWorkers(respelled),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers(workers),
+					resource.TestCheckTypeSetElemAttr(hksResourceName, "config_hks.manual.worker_hosts_all.*", "2001:DB8:0:0:0:0:0:22"),
+					func(*terraform.State) error {
+						if len(appliance.added) != added || len(appliance.removed) != 0 {
+							return fmt.Errorf("added %d, removed %d; a respelling adds and removes nothing",
+								len(appliance.added)-added, len(appliance.removed))
+						}
+
+						return nil
+					},
+				),
+			},
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", respelled),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
+// A worker whose address comes from another resource is not known when the
+// plan is made: the plan is an in-place update with worker_hosts_all unknown,
+// and the apply adds the worker once the address is known.
+func TestUnitTerraformHKSWorkerAddressUnknownAtPlan(t *testing.T) {
+	requireTerraform(t)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	url := appliance.start()
+	withUnknown := `resource "terraform_data" "worker" { input = "192.0.2.24" }` + "\n" +
+		strings.Replace(hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)+",terraform_data.worker.output"),
+			`"terraform_data.worker.output"`, `terraform_data.worker.output`, 1)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				Check:  appliance.expectWorkers(hksWorkerHosts(3)),
+			},
+			{
+				Config: withUnknown,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(hksResourceName, plancheck.ResourceActionUpdate),
+						plancheck.ExpectUnknownValue(hksResourceName,
+							tfjsonpath.New("config_hks").AtMapKey("manual").AtMapKey("worker_hosts_all")),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers(hksWorkerHosts(4)),
+					resource.TestCheckResourceAttr(hksResourceName, "config_hks.manual.worker_hosts_all.#", "4"),
+				),
+			},
+			{
+				Config: withUnknown,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
+// A removal does not wait on a running removal that is another current
+// worker's, nor on a resize of the cluster that is not a worker removal:
+// both are under way throughout, with the status text the appliance gives
+// them, and hold nothing, so the removal is issued at once.
+func TestUnitTerraformHKSWorkerRemovalIgnoresOtherWorkers(t *testing.T) {
+	requireTerraform(t)
+	cluster.SetHKSWorkerRemoveHoldForTest(t, time.Hour)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	url := appliance.start()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
+				Check:  appliance.expectWorkers(hksWorkerHosts(4)),
+			},
+			{
+				PreConfig: func() {
+					appliance.mu.Lock()
+					defer appliance.mu.Unlock()
+					appliance.deleteCalls = 0
+					other := appliance.drainProcess(720, "hks-worker-2", map[string]any{"status": "draining worker node"})
+					delete(other, "endDate")
+					appliance.history = append([]map[string]any{
+						other,
+						{
+							"id": 721, "status": "resizing", "displayName": "hks",
+							"processType": map[string]any{"code": "resize", "name": "resize"},
+							"message":     "Resizing hks",
+							"startDate":   time.Now().UTC().Format(time.RFC3339Nano),
+						},
+					}, appliance.history...)
+				},
+				Config:           hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				ConfigPlanChecks: expectInPlace(),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers(hksWorkerHosts(3)),
+					func(*terraform.State) error {
+						if appliance.deleteCalls != 1 || fmt.Sprint(appliance.removed) != "[192.0.2.24]" {
+							return fmt.Errorf("deleteCalls = %d, removed = %v; want the removal issued at once, once",
+								appliance.deleteCalls, appliance.removed)
+						}
+
+						return nil
+					},
+				),
+			},
+		},
+	})
+}
+
 // A removal the appliance never completes is reported after the attempts
 // are used up, saying what was observed.
 func TestUnitTerraformHKSWorkerRemovalNeverCompletes(t *testing.T) {
@@ -581,9 +934,13 @@ func TestUnitTerraformHKSWorkerRemovalNeverCompletes(t *testing.T) {
 				Config: hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(4)),
 			},
 			{
-				PreConfig:   func() { appliance.drainOnly = 100 },
-				Config:      hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
-				ExpectError: regexp.MustCompile(`accepted\s+the\s+removal\s+2\s+times`),
+				PreConfig: func() { appliance.drainOnly = 100 },
+				Config:    hksConfig(url, hksSingle, "hks", "test", hksWorkerHosts(3)),
+				// The report quotes the newest step the history records for the
+				// worker: a drain that completed, so it is the removal after it
+				// that did not.
+				ExpectError: regexp.MustCompile(`(?s)accepted\s+the\s+removal\s+2\s+times.*newest\s+removal\s+step\s+for\s+the\s+worker.*` +
+					`drainNode\s+\(status\s+complete\):\s+Draining\s+hks-worker-4`),
 			},
 		},
 	})
@@ -880,6 +1237,26 @@ func expectInPlace() resource.ConfigPlanChecks {
 	}
 }
 
+// expectInPlaceWithWorkers is expectInPlace with the plan's worker_hosts_all
+// known and equal to the given workers (comma-separated), and the read-only
+// cpu_placement_mode left as recorded rather than "known after apply": what
+// an operator reads as the whole membership being replaced.
+func expectInPlaceWithWorkers(workers string) resource.ConfigPlanChecks {
+	expected := make([]knownvalue.Check, 0)
+	for _, worker := range strings.Split(workers, ",") {
+		expected = append(expected, knownvalue.StringExact(worker))
+	}
+
+	return resource.ConfigPlanChecks{
+		PreApply: []plancheck.PlanCheck{
+			plancheck.ExpectResourceAction(hksResourceName, plancheck.ResourceActionUpdate),
+			plancheck.ExpectKnownValue(hksResourceName,
+				tfjsonpath.New("config_hks").AtMapKey("manual").AtMapKey("worker_hosts_all"), knownvalue.SetExact(expected)),
+			plancheck.ExpectKnownValue(hksResourceName, tfjsonpath.New("cpu_placement_mode"), knownvalue.Null()),
+		},
+	}
+}
+
 // hksConfig renders an HKS cluster for the layout, with the given workers
 // (comma-separated). An empty description is left out of the configuration.
 func hksConfig(url string, layout hksLayoutCase, name, description, workers string) string {
@@ -996,6 +1373,23 @@ type fakeAppliance struct {
 	// guest. maintenanceCalls counts the requests.
 	vmsOnHost        map[string][]string
 	maintenancePolls int
+	// joinDuringApply, when set, is a worker that appears in the cluster on
+	// the next add: one added outside Terraform while the apply runs, after
+	// the plan was made.
+	joinDuringApply string
+	// drainReads makes a worker removal run as the appliance runs it: the
+	// DELETE only queues a job whose drain shows as a running drainNode
+	// process in the history for drainReads history reads (the provider
+	// reads the history once per retry window, so this counts retry windows,
+	// not time); the worker leaves the list one read before the process
+	// completes. stuckRemoval serves a drainNode process that never
+	// completes and never removes the worker.
+	drainReads   int
+	stuckRemoval bool
+	// pendingRemovalID is the worker a queued removal job will remove once
+	// pendingRemovalAfter history reads have passed.
+	pendingRemovalID    string
+	pendingRemovalAfter int
 	// maintenanceStalls keeps the job running without moving a guest;
 	// maintenanceNeverStarts leaves the request queued, the host untouched.
 	maintenanceStalls      bool
@@ -1341,7 +1735,7 @@ func (f *fakeAppliance) allWorkersReady() bool {
 func (f *fakeAppliance) addWorker(name, host, status string) {
 	f.nextServerID++
 	f.workers = append(f.workers, map[string]any{
-		"id": 100 + f.nextServerID, "name": name, "sshHost": host,
+		"id": 100 + f.nextServerID, "name": name, "hostname": name, "sshHost": host,
 		"internalIp": host, "externalIp": host, "status": status,
 	})
 	if status == "failed" {
@@ -1383,10 +1777,69 @@ func (f *fakeAppliance) addWorker(name, host, status string) {
 	}
 }
 
+// startWorkerRemovalLocked queues the removal job for the worker at the host:
+// a drainNode process that runs for drainReads history reads, the worker
+// leaving the list one read before it completes. The caller holds f.mu.
+func (f *fakeAppliance) startWorkerRemovalLocked(host string) {
+	f.pendingRemovalID, f.pendingRemovalAfter = host, f.historyReads+f.drainReads
+	f.history = append([]map[string]any{f.drainProcess(710, f.hostnameOf(host), map[string]any{
+		"_readyAfter": f.historyReads + f.drainReads + 1,
+	})}, f.history...)
+}
+
+// hostnameOf is the hostname of the worker at the address.
+func (f *fakeAppliance) hostnameOf(host string) string {
+	for _, worker := range f.workers {
+		if worker["sshHost"] == host {
+			return fmt.Sprint(worker["hostname"])
+		}
+	}
+
+	return host
+}
+
+// drainProcess is a drainNode process as the appliance records one: the
+// cluster's name as its display name, the node it drains in its message.
+func (f *fakeAppliance) drainProcess(id int, hostname string, extra map[string]any) map[string]any {
+	process := map[string]any{
+		"id": id, "status": "complete", "displayName": "hks",
+		"processType": map[string]any{"code": "drainNode", "name": "drain node"},
+		"message":     "Draining " + hostname,
+		"startDate":   time.Now().UTC().Format(time.RFC3339Nano),
+		"endDate":     time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	for key, value := range extra {
+		process[key] = value
+	}
+
+	return process
+}
+
+// startWorkerRemoval is startWorkerRemovalLocked for a test's PreConfig: a
+// removal already running when the apply starts.
+func (f *fakeAppliance) startWorkerRemoval(host string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.startWorkerRemovalLocked(host)
+}
+
 // serveHistory answers GET /api/clusters/42/history: a post-provision
 // process is served as running until its read count has passed.
 func (f *fakeAppliance) serveHistory(w http.ResponseWriter) {
 	f.historyReads++
+	if f.pendingRemovalID != "" && f.historyReads > f.pendingRemovalAfter {
+		for i, worker := range f.workers {
+			if worker["sshHost"] == f.pendingRemovalID {
+				f.removed = append(f.removed, fmt.Sprint(worker["sshHost"]))
+				f.removedAt = time.Now()
+				f.workers = append(f.workers[:i], f.workers[i+1:]...)
+
+				break
+			}
+		}
+		f.pendingRemovalID = ""
+	}
 	processes := make([]map[string]any, 0, len(f.history))
 	for _, entry := range f.history {
 		process := map[string]any{}
@@ -1396,7 +1849,10 @@ func (f *fakeAppliance) serveHistory(w http.ResponseWriter) {
 			}
 		}
 		if readyAfter, ok := entry["_readyAfter"].(int); ok && f.historyReads <= readyAfter {
-			process["status"] = "running"
+			// Under way, as the appliance records it: the status its caller
+			// gave the process, and no end date.
+			process["status"] = "draining worker node"
+			delete(process, "endDate")
 		}
 		processes = append(processes, process)
 	}
@@ -1441,6 +1897,11 @@ func (f *fakeAppliance) serveWorkers(w http.ResponseWriter, req *http.Request) {
 			status = "failed"
 		}
 		f.addWorker(fmt.Sprint(body.Server["name"]), host, status)
+		if f.joinDuringApply != "" {
+			// Someone adds a worker in Morpheus while the apply runs.
+			f.addWorker("joiner", f.joinDuringApply, "provisioned")
+			f.joinDuringApply = ""
+		}
 		if f.failWorkerListAfterAdd {
 			f.failWorkerListAfterAdd = false
 			f.failWorkerListAfterReady = true
@@ -1454,16 +1915,34 @@ func (f *fakeAppliance) serveWorkers(w http.ResponseWriter, req *http.Request) {
 		f.deleteCalls++
 		for i, worker := range f.workers {
 			if fmt.Sprint(worker["id"]) == id {
-				if f.drainOnly > 0 {
-					// Drained, cordoned, still in the cluster.
+				switch {
+				case f.stuckRemoval:
+					// The job's drain runs and never finishes; the appliance
+					// records what kubectl printed so far.
+					f.history = append([]map[string]any{{
+						"id": 700 + f.deleteCalls, "status": "running", "displayName": worker["name"],
+						"processType": map[string]any{"code": "drainNode", "name": "drain node"},
+						"startDate":   time.Now().UTC().Format(time.RFC3339Nano),
+						"message":     "Warning: ignoring DaemonSet-managed Pods: kube-system/kube-proxy-8ncjj",
+					}}, f.history...)
+				case f.drainReads > 0:
+					// Queued: the job drains for drainReads history reads; the
+					// worker leaves the list one read before the process
+					// completes, as on the appliance (the record is deleted
+					// inside the still-running job).
+					f.startWorkerRemovalLocked(fmt.Sprint(worker["sshHost"]))
+				case f.drainOnly > 0:
+					// Drained, cordoned, still in the cluster: the job ran and
+					// completed without removing the worker (its node name was
+					// not yet recorded).
 					f.drainOnly--
-					_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
-
-					return
+					f.history = append([]map[string]any{f.drainProcess(700+f.deleteCalls, fmt.Sprint(worker["hostname"]), nil)},
+						f.history...)
+				default:
+					f.removed = append(f.removed, fmt.Sprint(worker["sshHost"]))
+					f.removedAt = time.Now()
+					f.workers = append(f.workers[:i], f.workers[i+1:]...)
 				}
-				f.removed = append(f.removed, fmt.Sprint(worker["sshHost"]))
-				f.removedAt = time.Now()
-				f.workers = append(f.workers[:i], f.workers[i+1:]...)
 				_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 
 				return

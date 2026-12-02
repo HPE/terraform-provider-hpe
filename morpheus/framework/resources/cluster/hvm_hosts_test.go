@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/resources/cluster"
 	"github.com/HPE/terraform-provider-hpe/morpheus/testhelpers"
@@ -189,9 +191,9 @@ func TestUnitTerraformHVMHostChanges(t *testing.T) {
 			},
 			{
 				// Add a host: the cluster's SSH settings, plan, layout host type and
-				// HVM configuration go with it.
+				// HVM configuration go with it; the plan shows it joining ssh_hosts_all.
 				Config:           hvmConfig(url, hvmHosts(1, 2, 3), ""),
-				ConfigPlanChecks: expectHVMInPlace(),
+				ConfigPlanChecks: expectHVMInPlaceWithHosts("192.0.2.11=host1", "192.0.2.12=host2", "192.0.2.13=host3"),
 				Check: resource.ComposeTestCheckFunc(
 					appliance.expectWorkers("192.0.2.11,192.0.2.12,192.0.2.13"),
 					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "3"),
@@ -223,7 +225,7 @@ func TestUnitTerraformHVMHostChanges(t *testing.T) {
 			{
 				// Rename a host in place.
 				Config:           strings.Replace(hvmConfig(url, hvmHosts(1, 2, 3), ""), `name = "host2"`, `name = "second"`, 1),
-				ConfigPlanChecks: expectHVMInPlace(),
+				ConfigPlanChecks: expectHVMInPlaceWithHosts("192.0.2.11=host1", "192.0.2.12=second", "192.0.2.13=host3"),
 				Check: func(*terraform.State) error {
 					for _, w := range appliance.workers {
 						if w["sshHost"] == "192.0.2.12" && w["name"] != "second" {
@@ -235,9 +237,10 @@ func TestUnitTerraformHVMHostChanges(t *testing.T) {
 				},
 			},
 			{
-				// Remove a host: exactly that one goes, as a server.
+				// Remove a host: exactly that one goes, as a server, and the plan
+				// says so, in ssh_hosts_all too.
 				Config:           hvmConfig(url, hvmHosts(1, 3), ""),
-				ConfigPlanChecks: expectHVMInPlace(),
+				ConfigPlanChecks: expectHVMInPlaceWithHosts("192.0.2.11=host1", "192.0.2.13=host3"),
 				Check: resource.ComposeTestCheckFunc(
 					appliance.expectWorkers("192.0.2.11,192.0.2.13"),
 					func(*terraform.State) error {
@@ -257,13 +260,55 @@ func TestUnitTerraformHVMHostChanges(t *testing.T) {
 				Check:            appliance.expectWorkers("192.0.2.11,192.0.2.13"),
 			},
 			{
-				// Any other server change still replaces the cluster.
+				// Any other server change still replaces the cluster, and the
+				// replacement's computed values are not taken from the prior
+				// state: Terraform plans the replacement with no prior state.
 				Config: strings.Replace(hvmConfig(url, hvmHosts(1, 3), ""), `ssh_username    = "ubuntu"`, `ssh_username    = "root"`, 1),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction(hvmResourceName, plancheck.ResourceActionDestroyBeforeCreate),
+						plancheck.ExpectUnknownValue(hvmResourceName, tfjsonpath.New("cpu_placement_mode")),
+						plancheck.ExpectUnknownValue(hvmResourceName, tfjsonpath.New("server").AtMapKey("ssh_hosts_all")),
 					},
 				},
+			},
+		},
+	})
+}
+
+// The plan promises ssh_hosts_all (see hvmHostsAllPlan). A host that joins
+// the cluster outside Terraform between the plan and the apply's read-back
+// is recorded as drift on the next refresh, not as an inconsistent apply.
+func TestUnitTerraformHVMHostJoinsDuringApply(t *testing.T) {
+	requireTerraform(t)
+	cluster.SetHVMHostTimingForTest(t, 50*time.Millisecond)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	appliance.hvm = true
+	url := appliance.start()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hvmConfig(url, hvmHosts(1, 2), ""),
+				Check:  appliance.expectWorkers("192.0.2.11,192.0.2.12"),
+			},
+			{
+				PreConfig:        func() { appliance.joinDuringApply = "192.0.2.19" },
+				Config:           hvmConfig(url, hvmHosts(1, 2, 3), ""),
+				ConfigPlanChecks: expectHVMInPlaceWithHosts("192.0.2.11=host1", "192.0.2.12=host2", "192.0.2.13=host3"),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers("192.0.2.11,192.0.2.12,192.0.2.13,192.0.2.19"),
+					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "3"),
+				),
+			},
+			{
+				Config: hvmConfig(url, hvmHosts(1, 2, 3), ""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "4"),
 			},
 		},
 	})
@@ -772,6 +817,171 @@ func expectHVMInPlace() resource.ConfigPlanChecks {
 	return resource.ConfigPlanChecks{
 		PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(hvmResourceName, plancheck.ResourceActionUpdate)},
 	}
+}
+
+// expectHVMInPlaceWithHosts is expectHVMInPlace with the plan's ssh_hosts_all
+// known and equal to the given "ip=name" entries, and the read-only
+// cpu_placement_mode left as recorded rather than "known after apply".
+func expectHVMInPlaceWithHosts(hosts ...string) resource.ConfigPlanChecks {
+	expected := make([]knownvalue.Check, 0, len(hosts))
+	for _, host := range hosts {
+		ip, name, _ := strings.Cut(host, "=")
+		expected = append(expected, knownvalue.ObjectExact(map[string]knownvalue.Check{
+			"ip": knownvalue.StringExact(ip), "name": knownvalue.StringExact(name),
+		}))
+	}
+
+	return resource.ConfigPlanChecks{
+		PreApply: []plancheck.PlanCheck{
+			plancheck.ExpectResourceAction(hvmResourceName, plancheck.ResourceActionUpdate),
+			plancheck.ExpectKnownValue(hvmResourceName, tfjsonpath.New("server").AtMapKey("ssh_hosts_all"), knownvalue.SetExact(expected)),
+			plancheck.ExpectKnownValue(hvmResourceName, tfjsonpath.New("cpu_placement_mode"), knownvalue.Null()),
+		},
+	}
+}
+
+// A configured host that the appliance reports first under another of its
+// addresses (its sshHost, say, where ssh_hosts gives its internal address) is
+// listed in ssh_hosts_all under the configured address, so a rename and a
+// removal plan that one entry and apply as planned. A host added to
+// ssh_hosts under an address other than the one it is already listed under
+// is only waited for; the plan could not know the two are one host, so the
+// list is recorded as planned, with a warning, and the next refresh lists
+// the host once.
+func TestUnitTerraformHVMHostAlternateAddress(t *testing.T) {
+	requireTerraform(t)
+	cluster.SetHVMHostTimingForTest(t, 50*time.Millisecond)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	appliance.hvm = true
+	url := appliance.start()
+	setSSHHost := func(internal, ssh string) {
+		appliance.mu.Lock()
+		defer appliance.mu.Unlock()
+		for _, worker := range appliance.workers {
+			if worker["internalIp"] == internal {
+				worker["sshHost"] = ssh
+			}
+		}
+	}
+	host4 := `{ name = "host4", ip = "192.0.2.14" }`
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hvmConfig(url, hvmHosts(1, 2, 3), ""),
+				Check:  resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "3"),
+			},
+			{
+				// The appliance now reports host2 first under 198.51.100.12:
+				// ssh_hosts_all keeps it under the configured address.
+				PreConfig: func() { setSSHHost("192.0.2.12", "198.51.100.12") },
+				Config:    hvmConfig(url, hvmHosts(1, 2, 3), ""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "3"),
+					resource.TestCheckTypeSetElemNestedAttrs(hvmResourceName, "server.ssh_hosts_all.*",
+						map[string]string{"ip": "192.0.2.12", "name": "host2"}),
+				),
+			},
+			{
+				// Renamed: one entry for the host, under the configured address.
+				Config:           strings.Replace(hvmConfig(url, hvmHosts(1, 2, 3), ""), `name = "host2"`, `name = "second"`, 1),
+				ConfigPlanChecks: expectHVMInPlaceWithHosts("192.0.2.11=host1", "192.0.2.12=second", "192.0.2.13=host3"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "3"),
+					resource.TestCheckTypeSetElemNestedAttrs(hvmResourceName, "server.ssh_hosts_all.*",
+						map[string]string{"ip": "192.0.2.12", "name": "second"}),
+				),
+			},
+			{
+				// Removed: exactly that host goes, and the plan says so.
+				Config:           hvmConfig(url, hvmHosts(1, 3), ""),
+				ConfigPlanChecks: expectHVMInPlaceWithHosts("192.0.2.11=host1", "192.0.2.13=host3"),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers("192.0.2.11,192.0.2.13"),
+					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "2"),
+				),
+			},
+			{
+				// A host the appliance lists under 198.51.100.14 is added to
+				// ssh_hosts under its internal address: the plan shows the
+				// list with the host under both addresses, the apply only
+				// waits for it, and the list is recorded as planned.
+				PreConfig: func() {
+					appliance.addWorker("host4", "198.51.100.14", "provisioned")
+					appliance.mu.Lock()
+					appliance.workers[len(appliance.workers)-1]["internalIp"] = "192.0.2.14"
+					appliance.mu.Unlock()
+				},
+				Config: hvmConfig(url, hvmHosts(1, 3)+", "+host4, ""),
+				ConfigPlanChecks: expectHVMInPlaceWithHosts("192.0.2.11=host1", "192.0.2.13=host3",
+					"198.51.100.14=host4", "192.0.2.14=host4"),
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers("192.0.2.11,192.0.2.13,198.51.100.14"),
+					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "4"),
+				),
+			},
+			{
+				// The next refresh lists it once, under the configured address.
+				Config: hvmConfig(url, hvmHosts(1, 3)+", "+host4, ""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "3"),
+					resource.TestCheckTypeSetElemNestedAttrs(hvmResourceName, "server.ssh_hosts_all.*",
+						map[string]string{"ip": "192.0.2.14", "name": "host4"}),
+				),
+			},
+		},
+	})
+}
+
+// A host whose address comes from another resource is not known when the
+// plan is made: the plan is an in-place update with ssh_hosts_all unknown,
+// and the apply adds the host once the address is known.
+func TestUnitTerraformHVMHostAddressUnknownAtPlan(t *testing.T) {
+	requireTerraform(t)
+	cluster.SetHVMHostTimingForTest(t, 50*time.Millisecond)
+
+	appliance := newFakeAppliance(t, hksSingle)
+	appliance.hvm = true
+	url := appliance.start()
+	withUnknown := `resource "terraform_data" "host" { input = "192.0.2.13" }` + "\n" +
+		hvmConfig(url, hvmHosts(1, 2)+`, { name = "host3", ip = terraform_data.host.output }`, "")
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testhelpers.GetAccTestFactories(t, adapter.NewMorpheus(), nil),
+		Steps: []resource.TestStep{
+			{
+				Config: hvmConfig(url, hvmHosts(1, 2), ""),
+				Check:  appliance.expectWorkers("192.0.2.11,192.0.2.12"),
+			},
+			{
+				Config: withUnknown,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(hvmResourceName, plancheck.ResourceActionUpdate),
+						plancheck.ExpectUnknownValue(hvmResourceName, tfjsonpath.New("server").AtMapKey("ssh_hosts_all")),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					appliance.expectWorkers("192.0.2.11,192.0.2.12,192.0.2.13"),
+					resource.TestCheckResourceAttr(hvmResourceName, "server.ssh_hosts_all.#", "3"),
+				),
+			},
+			{
+				Config: withUnknown,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
 }
 
 // The guard against discarding the membership belongs to clusters whose

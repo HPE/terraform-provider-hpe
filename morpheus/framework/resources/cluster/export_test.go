@@ -19,6 +19,16 @@ func SetHKSWorkerTimingForTest(t testing.TB, poll, removeRetryAfter time.Duratio
 	})
 }
 
+// SetHKSWorkerRemoveHoldForTest shortens the total time a removal waits on
+// running removal processes before the retry fires anyway.
+func SetHKSWorkerRemoveHoldForTest(t testing.TB, hold time.Duration) {
+	t.Helper()
+
+	old := hksWorkerRemoveHold
+	hksWorkerRemoveHold = hold
+	t.Cleanup(func() { hksWorkerRemoveHold = old })
+}
+
 // SetHVMHostTimingForTest shortens the HVM host polling for a test and
 // restores it when the test ends.
 func SetHVMHostTimingForTest(t testing.TB, poll time.Duration) {

@@ -97,8 +97,23 @@ var (
 	// ends without removing the worker, with nothing reported to the caller.
 	// The cluster syncs every few minutes, after which the same request
 	// succeeds.
+	//
+	// A removal is only issued while the appliance is not already running one
+	// for the worker (see hksRemoval.processes): the drain alone is allowed
+	// nine minutes, so the retry timer must not put a second, concurrent
+	// removal under a slow drain. hksWorkerRemoveHold bounds that courtesy
+	// for the whole removal: it is how long a removal waits on running
+	// processes in all, counted in retry windows (a round that waits counts
+	// as one window, whatever it took; a round in which nothing was running
+	// counts nothing), after which the retries fall back to the timer. So a
+	// removal process stuck in the cluster's history cannot park the retry
+	// forever, a drain that starts late is still waited for, and a removal
+	// gives up after about hold + attempts × retry (30 minutes with these
+	// values): every retry window is spent either waiting or on an issued
+	// request.
 	hksWorkerRemoveRetryAfter = 3 * time.Minute
 	hksWorkerRemoveAttempts   = 5
+	hksWorkerRemoveHold       = 15 * time.Minute
 )
 
 // errHKSWorkerStillPresent is returned by waitForHKSWorker when a removed
@@ -215,6 +230,119 @@ func hksConfigRequiresReplace() planmodifier.Object {
 		description,
 		description,
 	)
+}
+
+// hksWorkerHostsAllPlan is the plan modifier of config_hks.manual.worker_hosts_all.
+// A computed attribute is unknown in the plan of any update, which reads as
+// every worker being removed and replaced; the value is predictable instead.
+// A change to worker_hosts removes and adds the same workers here (removals
+// by address, additions as configured, which is how the read spells a
+// configured worker, so a worker whose address is respelled is respelled
+// here too); any other update keeps the recorded list. A worker whose
+// address is not known yet leaves the list unknown. A worker that
+// joins or leaves outside Terraform between the refresh and the apply shows
+// afterwards, as drift.
+func hksWorkerHostsAllPlan() planmodifier.Set {
+	return hksWorkerHostsAllModifier{}
+}
+
+type hksWorkerHostsAllModifier struct{}
+
+func (hksWorkerHostsAllModifier) Description(_ context.Context) string {
+	return "Planned from the change to worker_hosts: the workers it removes and adds are removed and added here; " +
+		"any other update keeps the recorded list. A worker added under an address other than the one it is " +
+		"already listed under appears under both until the next refresh."
+}
+
+func (m hksWorkerHostsAllModifier) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (hksWorkerHostsAllModifier) PlanModifySet(ctx context.Context, req planmodifier.SetRequest, resp *planmodifier.SetResponse) {
+	// Creating or destroying, already known, or never read: nothing to plan from.
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || !req.PlanValue.IsUnknown() || req.StateValue.IsNull() {
+		return
+	}
+	hostsPath := req.Path.ParentPath().AtName("worker_hosts")
+	var prior, planned types.Set
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, hostsPath, &prior)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, hostsPath, &planned)...)
+	if resp.Diagnostics.HasError() || planned.IsUnknown() {
+		return
+	}
+	value, diags := plannedHKSWorkerHostsAll(ctx, req.StateValue, prior, planned)
+	resp.Diagnostics.Append(diags...)
+	if !diags.HasError() {
+		resp.PlanValue = value
+	}
+}
+
+// plannedHKSWorkerHostsAll applies the change from prior to planned
+// worker_hosts to all, the recorded worker_hosts_all. The read records a
+// configured worker under its configured address, whichever of the worker's
+// addresses the appliance reports first, so a removed worker is found in all
+// by that address; a recorded list that does not carry a removed or respelled
+// worker under it cannot be planned from, and the list is left unknown. So is
+// it when a planned worker's address is not known yet.
+func plannedHKSWorkerHostsAll(ctx context.Context, all, prior, planned types.Set) (types.Set, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	for _, element := range planned.Elements() {
+		if element.IsUnknown() {
+			return types.SetUnknown(types.StringType), diags
+		}
+	}
+	priorHosts, diags := hostSet(ctx, prior)
+	plannedHosts, plannedDiags := hostSet(ctx, planned)
+	diags.Append(plannedDiags...)
+	var recorded []string
+	diags.Append(all.ElementsAs(ctx, &recorded, false)...)
+	if diags.HasError() {
+		return all, diags
+	}
+
+	recordedAddresses := make(map[netip.Addr]bool, len(recorded))
+	for _, host := range recorded {
+		if address, ok := parseHostAddress(host); ok {
+			recordedAddresses[address] = true
+		}
+	}
+	changed := make(map[netip.Addr]bool)
+	for address := range priorHosts {
+		if _, keep := plannedHosts[address]; !keep {
+			if !recordedAddresses[address] {
+				return types.SetUnknown(types.StringType), diags
+			}
+			changed[address] = true // removed
+		}
+	}
+	var added []netip.Addr
+	for address, spelling := range plannedHosts {
+		if before, had := priorHosts[address]; !had || before != spelling {
+			if had && !recordedAddresses[address] {
+				return types.SetUnknown(types.StringType), diags
+			}
+			changed[address] = true // added, or respelled: spelled as configured below
+			added = append(added, address)
+		}
+	}
+	values := make([]string, 0, len(recorded)+len(added))
+	for _, host := range recorded {
+		if address, ok := parseHostAddress(host); !ok || !changed[address] {
+			values = append(values, host)
+		}
+	}
+	for _, address := range added {
+		values = append(values, plannedHosts[address])
+	}
+	sort.Strings(values)
+	elements := make([]attr.Value, 0, len(values))
+	for _, value := range values {
+		elements = append(elements, types.StringValue(value))
+	}
+	result, setDiags := types.SetValue(types.StringType, elements)
+	diags.Append(setDiags...)
+
+	return result, diags
 }
 
 // withoutHKSWorkerHosts clears manual.worker_hosts and the computed
@@ -1000,13 +1128,44 @@ func readHKSConfig(
 			// The prior state is kept as it was.
 			return plan.ConfigHks, diags
 		}
-		// After an apply the plan carries the computed worker_hosts_all as
-		// unknown, which cannot be written to state. Record the configured
-		// workers for both until the next refresh reads the appliance's list.
-		managed, all, unmanaged = manual.WorkerHosts, manual.WorkerHosts, nil
+		// After an apply the state must hold what was planned. An update
+		// planned worker_hosts_all from the change (see hksWorkerHostsAllPlan),
+		// so that is recorded; a create left it unknown, so the configured
+		// workers are recorded until the next refresh reads the appliance's list.
+		managed, unmanaged = manual.WorkerHosts, nil
+		recorded := "the configured worker_hosts"
+		all = manual.WorkerHosts
+		if !manual.WorkerHostsAll.IsNull() && !manual.WorkerHostsAll.IsUnknown() {
+			all, recorded = manual.WorkerHostsAll, "planned"
+		}
 		diags.AddAttributeWarning(hksManualWorkerHostsPath, "Cluster workers could not be read after the apply",
-			fmt.Sprintf("Cluster %d: the worker list could not be read, so worker_hosts_all is recorded as the "+
-				"configured worker_hosts. The next refresh reads the appliance's workers.", id))
+			fmt.Sprintf("Cluster %d: the worker list could not be read, so worker_hosts_all is recorded as %s. "+
+				"The next refresh reads the appliance's workers.", id, recorded))
+	}
+
+	if !refresh && !manual.WorkerHostsAll.IsNull() && !manual.WorkerHostsAll.IsUnknown() && !all.Equal(manual.WorkerHostsAll) {
+		// The apply's read differs from what the plan promised.
+		planned, plannedDiags := hostSet(ctx, manual.WorkerHostsAll)
+		read, readDiags := hostSet(ctx, all)
+		configured, configuredDiags := hostSet(ctx, managed)
+		diags.Append(plannedDiags...)
+		diags.Append(readDiags...)
+		diags.Append(configuredDiags...)
+		if diags.HasError() {
+			return plan.ConfigHks, diags
+		}
+		managedAddresses := make(map[netip.Addr]bool, len(configured))
+		for address := range configured {
+			managedAddresses[address] = true
+		}
+		if outside, within := hostListDrift(planned, read, managedAddresses); len(within) == 0 && len(outside) > 0 {
+			diags.AddAttributeWarning(hksManualWorkerHostsPath, "Cluster workers differ from the plan",
+				fmt.Sprintf("Cluster %d: worker_hosts_all differs from what the plan showed by %s: a worker joined or "+
+					"left the cluster outside Terraform while the apply ran, or a worker added to worker_hosts is one "+
+					"the appliance already listed under another of its addresses. worker_hosts_all is recorded as "+
+					"planned; the next refresh reports the cluster's workers.", id, strings.Join(outside, ", ")))
+			all = manual.WorkerHostsAll
+		}
 	}
 
 	manual.WorkerHosts = managed
@@ -1196,23 +1355,28 @@ func findHKSWorker(workers []hksWorker, address netip.Addr) *hksWorker {
 	return nil
 }
 
-// hostSet maps each address in the set to its configured spelling.
-func hostSet(ctx context.Context, value types.Set) (map[netip.Addr]string, diag.Diagnostics) {
+// hostSet maps each address in the set to its configured spelling. An
+// element that is not known yet (an address taken from another resource,
+// in a plan) is left out: it cannot be validated or compared until the
+// apply, when every element is known. The schema makes every element a
+// string that networkAddressValidator has accepted, so an element that is
+// not one is not reported here, only left out.
+func hostSet(_ context.Context, value types.Set) (map[netip.Addr]string, diag.Diagnostics) {
 	hosts := make(map[netip.Addr]string)
 	if value.IsNull() || value.IsUnknown() {
 		return hosts, nil
 	}
-
-	var values []string
-
-	diags := value.ElementsAs(ctx, &values, false)
-	for _, host := range values {
-		if address, ok := parseHostAddress(host); ok {
-			hosts[address] = host
+	for _, element := range value.Elements() {
+		host, ok := element.(types.String)
+		if !ok || host.IsNull() || host.IsUnknown() {
+			continue
+		}
+		if address, ok := parseHostAddress(host.ValueString()); ok {
+			hosts[address] = host.ValueString()
 		}
 	}
 
-	return hosts, diags
+	return hosts, nil
 }
 
 func sortedAddresses(hosts map[netip.Addr]string) []netip.Addr {
@@ -1570,19 +1734,34 @@ func removeHKSWorker(
 		return diags
 	}
 
-	for attempt := 1; ; attempt++ {
-		tflog.Info(ctx, "removing HKS worker", map[string]any{
-			"cluster": clusterID, "host": address.String(), "server": *worker.Id, "attempt": attempt,
-		})
-
-		// The cluster endpoint cordons and drains the node before removing it.
-		// The generic server delete is not used: it would remove infrastructure.
-		result, hresp, err := client.ClustersAPI.DeleteClusterWorker(ctx, clusterID, *worker.Id).Execute()
-		if err := errfmt.CheckDeleted(result, err, hresp); err != nil {
-			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: remove worker %s (server %d): %s",
-				clusterID, address, *worker.Id, err))
+	now := time.Now()
+	removal := &hksRemoval{clusterID: clusterID, address: address, serverID: *worker.Id, started: now, lastIssued: now}
+	for i := range workers {
+		for _, name := range []*string{workers[i].Hostname, workers[i].Name} {
+			if name == nil || *name == "" {
+				continue
+			}
+			if workers[i].Id != nil && *workers[i].Id == *worker.Id {
+				removal.names = appendUnique(removal.names, *name)
+			} else {
+				removal.others = appendUnique(removal.others, *name)
+			}
+		}
+	}
+	for {
+		switch removal.next(ctx, client) {
+		case hksRemovalGiveUp:
+			diags.AddError(hksWorkerOperation, removal.exhausted(ctx, client))
 
 			return diags
+		case hksRemovalIssue:
+			if err := removal.issue(ctx, client); err != nil {
+				diags.AddError(hksWorkerOperation, err.Error())
+
+				return diags
+			}
+		case hksRemovalWait:
+			// The appliance is still working on one: no request.
 		}
 
 		err = waitForHKSWorker(ctx, client, clusterID, address, false, hksWorkerRemoveRetryAfter)
@@ -1593,22 +1772,332 @@ func removeHKSWorker(
 			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: remove worker %s: %s", clusterID, address, err))
 
 			return diags
-		case attempt >= hksWorkerRemoveAttempts:
-			// Morpheus accepted every removal, drained the node, and did not
-			// remove it (see hksWorkerRemoveRetryAfter).
-			diags.AddError(hksWorkerOperation, fmt.Sprintf("cluster %d: remove worker %s (server %d): "+
-				"Morpheus accepted the removal %d times, but the worker is still in the cluster after %s. "+
-				"The appliance drains the node and then deletes it from Kubernetes under the name it has recorded "+
-				"for the server; the cluster's history in Morpheus shows the step that did not complete.",
-				clusterID, address, *worker.Id, attempt, time.Duration(attempt)*hksWorkerRemoveRetryAfter))
-
-			return diags
 		}
+	}
+}
 
-		tflog.Warn(ctx, "HKS worker still in the cluster after its removal; issuing the removal again", map[string]any{
-			"cluster": clusterID, "host": address.String(), "server": *worker.Id, "waited": hksWorkerRemoveRetryAfter.String(),
+// hksRemoval is one worker's removal, across the requests it takes. The
+// appliance runs a removal as a queued job (a drain, then the resize that
+// removes the server), so each round the removal decides, from the cluster's
+// history, whether to issue a request, wait for the job, or give up:
+//
+//	              ┌──────────────── a removal process is running ────────────────┐
+//	              │  (and less than hksWorkerRemoveHold has been spent waiting)   │
+//	              ▼                                                              │
+//	issue ──► wait a retry window ──► worker gone? ── yes ──► done               │
+//	  ▲              │                      │                                    │
+//	  │              └──────────────────────┘ no ──► history ────────────────────┘
+//	  │                                             │
+//	  │              no process running, or the hold spent, or
+//	  └──────────── history unreadable ── attempts left? ── yes
+//	                                            │ no
+//	                                            ▼
+//	                                         give up (report the newest step)
+//
+// The appliance names the worker a removal process is for in the process's
+// message (see hksRemovalProcessHost), so a removal does not wait on a
+// running removal that is another current worker's. It waits on its own
+// worker's, and, to be safe, on one that names no worker or a name that is
+// no current worker's: a name this provider does not recognise is waited on
+// (for the bounded hold) rather than taken for another worker's.
+type hksRemoval struct {
+	clusterID  int64
+	address    netip.Addr
+	serverID   int64
+	names      []string      // the worker's hostname and name, as a removal process may name it
+	others     []string      // the cluster\'s other workers\' hostnames and names
+	started    time.Time     // when the removal began, for the report
+	issued     int           // requests issued so far
+	lastIssued time.Time     // when the last request was issued, for the log
+	waited     time.Duration // waiting on running removal processes so far, in retry windows (see hksWorkerRemoveHold)
+	// historySeen is the start of the newest process a complete read of the
+	// history found nothing running in: the next read stops there, since a
+	// finished process stays finished, and one that was not finished would
+	// have ended that read. The appliance starts a process when it creates
+	// it, so the history, newest first, is in that order.
+	historySeen time.Time
+}
+
+// appendUnique appends value to list unless it is already there.
+func appendUnique(list []string, value string) []string {
+	if slices.Contains(list, value) {
+		return list
+	}
+
+	return append(list, value)
+}
+
+// hksRemovalStep is what a removal does next.
+type hksRemovalStep int
+
+const (
+	hksRemovalIssue  hksRemovalStep = iota // issue the request (again)
+	hksRemovalWait                         // the appliance is still running a removal: wait for it
+	hksRemovalGiveUp                       // the requests are used up
+)
+
+// next decides the step from the cluster's history.
+func (r *hksRemoval) next(ctx context.Context, client *sdk.APIClient) hksRemovalStep {
+	processes, newest, err := r.processes(ctx, client, r.historySeen)
+	running := processes.runningFor(r.names, r.others)
+	if err == nil && running == nil && newest.After(r.historySeen) {
+		r.historySeen = newest
+	}
+	switch {
+	case err != nil:
+		// The history cannot be read (a permission, a fault): fall back to
+		// the retry timer alone rather than never retrying.
+		tflog.Warn(ctx, "cannot tell whether a worker removal is running; relying on the retry timer", map[string]any{
+			"cluster": r.clusterID, "reason": err.Error(),
+		})
+	case running != nil && r.waited < hksWorkerRemoveHold:
+		// The round that follows counts as one retry window of waiting.
+		r.waited += hksWorkerRemoveRetryAfter
+		tflog.Info(ctx, "the appliance is still removing the worker; waiting for it", map[string]any{
+			"cluster": r.clusterID, "host": r.address.String(), "process": running.String(),
+			"waited": r.waited.String(), "hold": hksWorkerRemoveHold.String(),
+		})
+
+		return hksRemovalWait
+	case running != nil:
+		tflog.Warn(ctx, "a worker removal is still running after the hold was spent; issuing the removal anyway", map[string]any{
+			"cluster": r.clusterID, "host": r.address.String(), "process": running.String(), "held": hksWorkerRemoveHold.String(),
 		})
 	}
+	if r.issued >= hksWorkerRemoveAttempts {
+		return hksRemovalGiveUp
+	}
+
+	return hksRemovalIssue
+}
+
+// issue sends the removal. The cluster endpoint cordons and drains the node
+// before removing it; the generic server delete is not used, it would remove
+// infrastructure.
+func (r *hksRemoval) issue(ctx context.Context, client *sdk.APIClient) error {
+	if r.issued > 0 {
+		tflog.Warn(ctx, "HKS worker still in the cluster after its removal; issuing the removal again", map[string]any{
+			"cluster": r.clusterID, "host": r.address.String(), "server": r.serverID,
+			"waited": time.Since(r.lastIssued).Round(time.Second).String(),
+		})
+	}
+	r.issued++
+	r.lastIssued = time.Now()
+	tflog.Info(ctx, "removing HKS worker", map[string]any{
+		"cluster": r.clusterID, "host": r.address.String(), "server": r.serverID, "attempt": r.issued,
+	})
+	result, hresp, err := client.ClustersAPI.DeleteClusterWorker(ctx, r.clusterID, r.serverID).Execute()
+	if err := errfmt.CheckDeleted(result, err, hresp); err != nil {
+		return fmt.Errorf("cluster %d: remove worker %s (server %d): %w", r.clusterID, r.address, r.serverID, err)
+	}
+
+	return nil
+}
+
+// exhausted is the report when the requests are used up: Morpheus accepted
+// every removal and the worker is still in the cluster, with the newest
+// removal step the cluster's history records for the worker, so the reader
+// can tell a drain that failed from a drain that completed without the
+// server being removed (see hksWorkerRemoveRetryAfter). A step that names no
+// worker is quoted with that caveat.
+func (r *hksRemoval) exhausted(ctx context.Context, client *sdk.APIClient) string {
+	report := fmt.Sprintf("cluster %d: remove worker %s (server %d): Morpheus accepted the removal %d times, but the worker "+
+		"is still in the cluster after %s.", r.clusterID, r.address, r.serverID, r.issued, time.Since(r.started).Round(time.Second))
+	processes, _, err := r.processes(ctx, client, time.Time{})
+	own := processes.newestFor(r.names, r.others)
+	switch {
+	case err != nil:
+		report += " The cluster's history could not be read (" + err.Error() + "); in Morpheus it shows the step " +
+			"that did not complete."
+	case own != nil && own.host != "" && slices.Contains(r.names, own.host):
+		report += " The newest removal step for the worker in the cluster's history is " + own.String() + "."
+	case own != nil:
+		report += " The newest removal step in the cluster's history that is not another worker's is " + own.String() + "."
+	default:
+		report += " The appliance drains the node and then deletes it from Kubernetes under the name it has recorded " +
+			"for the server; the cluster's history in Morpheus shows the step that did not complete."
+	}
+
+	return report
+}
+
+// hksRemovalProcessHost tells a worker removal's process from the rest of a
+// cluster's history and names the worker it is for. The appliance runs a
+// removal as the node's cordon-and-drain, a drainNode process whose message
+// is "Draining <hostname>", then the resize that removes the server, whose
+// message is "Removing <hostname> from <cluster>"; a resize that says
+// anything else is some other resize, not a removal, and a drain that says
+// something else is a removal of a worker it does not name.
+func hksRemovalProcessHost(code, message string) (host string, removal bool) {
+	switch code {
+	case "drainNode":
+		if strings.HasPrefix(message, "Draining ") {
+			host = strings.TrimSpace(strings.TrimPrefix(message, "Draining "))
+		}
+
+		return host, true
+	case "resize":
+		if !strings.HasPrefix(message, "Removing ") {
+			return "", false
+		}
+		host, _, _ = strings.Cut(strings.TrimPrefix(message, "Removing "), " from ")
+
+		return strings.TrimSpace(host), true
+	}
+
+	return "", false
+}
+
+// hksProcessEndedStatuses are the statuses the appliance gives a process
+// when it ends it (complete or failed, from endProcess; cancelled from the
+// job service), in both spellings its code and documentation use, and the
+// statuses that end a server, which would end a process too. A process under
+// way has no end date and a status that is free text: the appliance copies
+// the status its caller gives (the drain's is "draining worker node", the
+// removal's "removing worker node"), so a process is finished by its end
+// date or an ended status, and under way otherwise.
+var hksProcessEndedStatuses = []string{"complete", "completed", "failed", "cancelled", "canceled", "denied", "error"}
+
+// hksHistoryPages bounds how much of a cluster's history a removal reads
+// when it looks for a running removal process: pages of hvmHistoryPageSize,
+// newest first, until one is found, the history ends, or the processes an
+// earlier read has judged are reached. A history longer than this cannot be
+// judged, and the removal relies on the retry timer.
+const hksHistoryPages = 50
+
+// hksRemovalProcess is one such process as the history records it.
+type hksRemovalProcess struct {
+	code, status, detail string
+	host                 string // the worker the process names, or ""
+	started, ended       time.Time
+}
+
+// String describes the process for a log line or a report: its type, status
+// and, when the appliance recorded one, its message.
+func (p hksRemovalProcess) String() string {
+	text := fmt.Sprintf("%s (status %s)", p.code, p.status)
+	if p.detail != "" {
+		text += ": " + p.detail
+	}
+
+	return text
+}
+
+// finished reports whether the process has ended, whichever way: the
+// appliance has given it an end date or an ended status (see
+// hksProcessEndedStatuses).
+func (p hksRemovalProcess) finished() bool {
+	return !p.ended.IsZero() || slices.Contains(hksProcessEndedStatuses, p.status)
+}
+
+// concerns reports whether the process may be the worker's: it names the
+// worker, names none, or names something that is no other current worker's.
+// Only a process that names another current worker is not the worker's.
+func (p hksRemovalProcess) concerns(names, others []string) bool {
+	return p.host == "" || slices.Contains(names, p.host) || !slices.Contains(others, p.host)
+}
+
+type hksRemovalProcessList []hksRemovalProcess
+
+// runningFor is the newest process that may be the worker's and has not
+// finished, or nil.
+func (l hksRemovalProcessList) runningFor(names, others []string) *hksRemovalProcess {
+	for i := range l {
+		if l[i].concerns(names, others) && !l[i].finished() {
+			return &l[i]
+		}
+	}
+
+	return nil
+}
+
+// newestFor is the newest process that may be the worker's, or nil.
+func (l hksRemovalProcessList) newestFor(names, others []string) *hksRemovalProcess {
+	for i := range l {
+		if l[i].concerns(names, others) {
+			return &l[i]
+		}
+	}
+
+	return nil
+}
+
+// processes reads the cluster's removal processes, newest first, and the
+// start of the newest process it saw. Processes started before seen were
+// all finished when an earlier read saw them, so the read stops at the page
+// that reaches them; a zero seen reads the whole history. This takes the
+// appliance to list the history in the order the processes were created,
+// which it does because it gives a process its start when it creates it:
+// anything created after a read starts no earlier than that read's newest.
+func (r *hksRemoval) processes(
+	ctx context.Context, client *sdk.APIClient, seen time.Time,
+) (hksRemovalProcessList, time.Time, error) {
+	var processes hksRemovalProcessList
+	var newest time.Time
+	for page := int64(0); ; page++ {
+		if page == hksHistoryPages {
+			return nil, time.Time{}, fmt.Errorf("cluster %d: the history holds more than %d processes; cannot tell whether "+
+				"a removal is running", r.clusterID, hksHistoryPages*hvmHistoryPageSize)
+		}
+		resp, hresp, err := client.ClustersAPI.GetClusterHistory(ctx, r.clusterID).
+			Max(hvmHistoryPageSize).Offset(page * hvmHistoryPageSize).Sort("startDate").Direction("desc").Execute()
+		if err := errfmt.CheckResponse(err, hresp); err != nil {
+			return nil, time.Time{}, err
+		}
+		if resp == nil {
+			return nil, time.Time{}, errors.New("empty cluster history")
+		}
+		reachedSeen := false
+		for i := range resp.Processes {
+			process := &resp.Processes[i]
+			if process.StartDate != nil {
+				if process.StartDate.After(newest) {
+					newest = *process.StartDate
+				}
+				// Strictly before: a process created in the same instant as
+				// that read's newest is read again rather than taken for judged.
+				reachedSeen = reachedSeen || (!seen.IsZero() && process.StartDate.Before(seen))
+			}
+			if process.ProcessType == nil || process.ProcessType.Code == nil || process.Status == nil {
+				continue
+			}
+			message := ""
+			if value := process.Message.Get(); value != nil {
+				message = *value
+			}
+			host, removal := hksRemovalProcessHost(*process.ProcessType.Code, message)
+			if !removal {
+				continue
+			}
+			entry := hksRemovalProcess{code: *process.ProcessType.Code, status: *process.Status, host: host}
+			if process.StartDate != nil {
+				entry.started = *process.StartDate
+			}
+			if process.EndDate != nil {
+				entry.ended = *process.EndDate
+			}
+			for _, text := range []sdk.NullableString{process.Error, process.Message, process.Output} {
+				if value := text.Get(); value != nil && strings.TrimSpace(*value) != "" {
+					entry.detail = strings.TrimSpace(*value)
+
+					break
+				}
+			}
+			processes = append(processes, entry)
+		}
+		// The pages come newest first: once a running process of the worker's
+		// is on hand, or the processes an earlier read judged are reached, the
+		// older pages cannot change the decision; and a short page, or the
+		// total the appliance reports, is the end of the history.
+		read := page*hvmHistoryPageSize + int64(len(resp.Processes))
+		if processes.runningFor(r.names, r.others) != nil || reachedSeen || len(resp.Processes) < int(hvmHistoryPageSize) ||
+			(resp.Meta != nil && resp.Meta.Total != nil && read >= *resp.Meta.Total) {
+			break
+		}
+	}
+	sort.SliceStable(processes, func(i, j int) bool { return processes[i].started.After(processes[j].started) })
+
+	return processes, newest, nil
 }
 
 // waitForHKSWorker polls until the worker with the given address is ready
