@@ -121,7 +121,8 @@ output "ubuntu_image_ids" {
 
 ### Optional
 
-- `all_labels` (String) Filter by label, requiring every given label to be present rather than any.
+- `all_labels` (String, Deprecated) Deprecated. Filter by one label that must be present; `all_labels_set` takes several. With one label this is the same as `labels`.
+- `all_labels_set` (Set of String) Filter by label, requiring every label given to be present rather than any. Given together with `labels_set`, both must hold.
 - `description` (Set of String) Filter by description. An image matches if its description matches any of the values.
 
 Matching is a case-insensitive SQL `like` performed by the server, so `%` is the wildcard — `ubuntu%`, not `ubuntu.*`. For pattern matching use a `filter` block, which takes regular expressions.
@@ -145,7 +146,8 @@ This is the usual way to narrow by hypervisor: `["qcow2", "raw"]` for HVM, `["vm
 - `include_system_image` (Boolean) Include system images alongside non-system ones. System images are excluded unless this is `true`.
 
 Takes precedence over `filter_type`, and is itself overridden by `system_image`.
-- `labels` (String) Filter by label. Images carrying any of the given labels match.
+- `labels` (String, Deprecated) Deprecated. Filter by one label; `labels_set` takes several. Matching is case-insensitive; `%` acts as a wildcard.
+- `labels_set` (Set of String) Filter by label. An image matches if it carries any of the labels given. Matching is case-insensitive; `%` acts as a wildcard.
 - `phrase` (String) Filter by a substring of the image name, matched case-insensitively by the server.
 
 There is deliberately no top-level `name` argument: it would be a server-side wildcard match sitting beside a `filter` block that takes regular expressions, which is two pattern syntaxes on one data source. Use `phrase` for a substring, or a `filter` block on `name` for a regular expression.

@@ -1,18 +1,50 @@
 budget:
   description: "Manages a Morpheus Budget resource."
+  templates:
+    # Replaces the spec's costs (a set by default): the amounts are ordered by interval.
+    costs:
+      list:
+        computed_optional_required: computed_optional
+        element_type:
+          float64: {}
+        description: >-
+          The budget amount for each interval of the period, in the account's currency (`currency`): one value
+          for `interval = "year"`, four per year for `quarter`, twelve per year for `month` — 12 for a yearly
+          budget with monthly intervals, 24 for a two-year custom period. Decimals are accepted. Every
+          interval needs its amount: a single amount is not spread over the intervals, so repeat it for the
+          same amount in each. A budget created without `costs` has no amounts (`costs` reads as an empty
+          list). Removing `costs` from an existing budget keeps its current amounts; set explicit zeros to
+          clear them.
+    forecast_type_id:
+      int64:
+        # Computed as well as optional: a budget that already has a forecast
+        # model, imported or managed from before the attribute existed, keeps it
+        # when the configuration never mentions it. One that was configured and
+        # is then removed is still cleared (see clearableAttributes).
+        computed_optional_required: computed_optional
+        description: >-
+          The ID of the forecast model used to project spend against the budget (one of the
+          `forecastTypes` option source values, for example through the `hpe_morpheus_option_source_values`
+          data source). Unset for no forecast. Remove it to clear; a budget that already has a forecast
+          model keeps it when the attribute was never set.
+        plan_modifiers:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier
+            schema_definition: int64planmodifier.UseStateForUnknown()
   moves:
     - budget: ""
     - ref_id: associated_resource_id
+    - forecast_type.id: forecast_type_id
+    - template-forecast_type_id: forecast_type_id
+    - template-costs: costs
   removes:
     - account
-    - average_cost
-    - costs
+    - forecast_type # its id is forecast_type_id
     - created_by_id
     - created_by_name
-    - currency
     - date_created
     - external_id
-    - forecast_type
     - internal_id
     - is_fiscal
     - last_updated
@@ -30,11 +62,16 @@ budget:
     - stats
     - success
     - timezone
-    - total_cost
     - updated_by_id
     - updated_by_name
     - warning_limit
   overrides:
+    average_cost:
+      computed_optional_required: computed
+      description: The total divided by the number of intervals in the period, in `currency`.
+    currency:
+      computed_optional_required: computed
+      description: The currency the amounts are in — the account's currency setting, not a property of the budget.
     description:
       computed_optional_required: optional
       description: The description of the budget.
@@ -44,7 +81,18 @@ budget:
       default: true
     end_date:
       computed_optional_required: optional
-      description: The end date of the budget.
+      description: >-
+        The last day of a custom budget period, as `YYYY-MM-DD`. It must be the last day of a month: the
+        appliance extends the period to the end of the month, so any other day is refused. Set with
+        `start_date` instead of `year`; the period must be exactly 1, 2 or 3 whole years.
+      also_requires: [start_date]
+      conflicts_with: [year]
+      validators:
+        - custom:
+            imports:
+              - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+              - path: regexp
+            schema_definition: stringvalidator.RegexMatches(regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`), "must be a date in the form YYYY-MM-DD")
     id:
       computed_optional_required: computed
       description: The ID of the budget.
@@ -65,7 +113,24 @@ budget:
       description: The ID of the resource the budget is scoped to (the group, cloud, or user matching scope). Leave unset when scope is account.
     start_date:
       computed_optional_required: optional
-      description: The start date of the budget.
+      description: >-
+        The first day of a custom budget period, as `YYYY-MM-DD`. It must be the first day of a month: the
+        appliance lays the period out in whole months, so any other day is refused. Set with
+        `end_date` instead of `year` for a budget that does not follow a calendar year.
+      also_requires: [end_date]
+      conflicts_with: [year]
+      validators:
+        - custom:
+            imports:
+              - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+              - path: regexp
+            schema_definition: stringvalidator.RegexMatches(regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`), "must be a date in the form YYYY-MM-DD")
+    total_cost:
+      computed_optional_required: computed
+      description: The sum of `costs`, in `currency`.
     year:
       computed_optional_required: optional
-      description: The year of the budget.
+      description: >-
+        The calendar year the budget covers. Leave unset and give `start_date` and `end_date` for a custom
+        period instead. One or the other is required.
+      conflicts_with: [start_date, end_date]

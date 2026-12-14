@@ -1,0 +1,32 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Morpheus"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+~> Actions need **Terraform 1.14 or later**; an older Terraform rejects the `action` block. See the [actions guide](../guides/actions) for how to invoke them.
+
+## Example Usage
+
+{{ tffile "examples/actions/morpheus_integration_refresh/action.tf" }}
+
+A trigger on `after_update` fires when the **integration** changes in the plan — its URL, branch or settings — not when the repository's content changes. For "the repository changed, refresh it", invoke the action on demand (`terraform apply -invoke=...`), or trigger it from something that does change, such as a `terraform_data` resource whose `input` is the commit being deployed:
+
+```terraform
+resource "terraform_data" "automation_commit" {
+  input = var.automation_commit
+
+  lifecycle {
+    action_trigger {
+      events  = [after_create, after_update]
+      actions = [action.hpe_morpheus_integration_refresh.automation]
+    }
+  }
+}
+```
+
+{{ .SchemaMarkdown | trimspace }}

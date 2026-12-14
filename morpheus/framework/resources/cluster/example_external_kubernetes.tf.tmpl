@@ -1,0 +1,33 @@
+# The credentials never reach the plan or the state: they are write-only
+# attributes. Read them from a secret store or an ephemeral resource.
+variable "{{.TokenVariable}}" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+}
+
+data "hpe_morpheus_cluster_layout" "external" {
+  name = "{{.LayoutName}}"
+}
+
+data "hpe_morpheus_service_plan" "external" {
+  name                = "{{.ServicePlanName}}"
+  provision_type_code = "external"
+}
+
+resource "hpe_morpheus_cluster" "{{.ResourceName}}" {
+  name        = "{{.Name}}"
+  description = "{{.Description}}"
+  cloud_id    = {{.CloudId}}
+  group_id    = {{.GroupId}}
+  layout_id   = data.hpe_morpheus_cluster_layout.external.id
+
+  config_external_kubernetes = {
+    api_url      = "{{.ApiUrl}}"
+    api_token_wo = var.{{.TokenVariable}}
+  }
+
+  server = {
+    service_plan_id = data.hpe_morpheus_service_plan.external.id
+  }
+}

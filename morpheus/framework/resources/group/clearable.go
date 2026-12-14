@@ -17,8 +17,17 @@ var clearableAttributes = clearable.Attributes{
 	// Lists: sent empty.
 	{Name: "labels", Mode: clearable.Clear},
 	{Name: "cloud_ids", Mode: clearable.Clear},
+	// Integration settings: the API's config keeps a string per integration;
+	// an empty string clears it.
+	{Name: "dns_integration_id", Mode: clearable.Clear},
+	{Name: "cmdb_integration_id", Mode: clearable.Clear},
+	{Name: "change_management_integration_id", Mode: clearable.Clear},
+	{Name: "service_registry_integration_id", Mode: clearable.Clear},
+	{Name: "config_management_integration_id", Mode: clearable.Clear},
 }
 
 // notClearable records why each remaining optional attribute is not cleared
-// when it is removed from the configuration. The group has none.
-var notClearable = clearable.NotClearable{}
+// when it is removed from the configuration.
+var notClearable = clearable.NotClearable{
+	"cmdb_discovery": "boolean",
+}

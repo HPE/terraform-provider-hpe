@@ -56,8 +56,12 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		return
 	}
 
-	// Get timeout from HCL if set, the default is 45 minutes
-	createTimeout, diags := plan.Timeouts.Create(ctx, 45*time.Minute)
+	// Get timeout from HCL if set, the default is 45 minutes (90 for HKS)
+	defaultTimeout := 45 * time.Minute
+	if usesHKS(plan) {
+		defaultTimeout = hksDefaultTimeout
+	}
+	createTimeout, diags := plan.Timeouts.Create(ctx, defaultTimeout)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -88,6 +92,9 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		}
 	case !plan.ConfigHvm.IsNull() && !plan.ConfigHvm.IsUnknown():
 		v := clusterTypeCodeMVM
+		addClusterReq.Cluster.Type = sdk.AddClusterRequestClusterType{String: &v}
+	case !plan.ConfigExternalKubernetes.IsNull() && !plan.ConfigExternalKubernetes.IsUnknown():
+		v := clusterTypeCodeExternalKubernetes
 		addClusterReq.Cluster.Type = sdk.AddClusterRequestClusterType{String: &v}
 	}
 
@@ -152,10 +159,36 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		}
 	}
 
+	// An external Kubernetes registration only makes sense with a layout of
+	// provision type "external"; refuse anything else before the API call.
+	if !plan.ConfigExternalKubernetes.IsNull() && !plan.ConfigExternalKubernetes.IsUnknown() &&
+		!plan.LayoutId.IsNull() && !plan.LayoutId.IsUnknown() {
+		resp.Diagnostics.Append(requireExternalLayout(
+			ctx, client, plan.LayoutId.ValueInt64(),
+		)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
+	// HKS: validate against the layout and add the Kubernetes settings.
+	if usesHKS(plan) {
+		resp.Diagnostics.Append(buildHKSCreateRequest(ctx, client, plan, addClusterReq.Cluster)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
 	clusterResp, httpResp, err := client.ClustersAPI.AddCluster(ctx).
 		AddClusterRequest(*addClusterReq).Execute()
 	if err != nil || httpResp.StatusCode != http.StatusOK {
 		resp.Diagnostics.AddError(createOperation, errfmt.ErrMsg(err, httpResp))
+
+		return
+	}
+
+	if clusterResp.Success != nil && !*clusterResp.Success {
+		resp.Diagnostics.AddError(createOperation, errfmt.RefusalMessage(clusterResp.AdditionalProperties))
 
 		return
 	}
@@ -220,6 +253,10 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 			return "", backoff.Permanent(fmt.Errorf("cluster %d: GET returned empty status", clusterId))
 		}
 
+		if usesHKS(plan) {
+			return *status, checkHKSCreateReady(ctx, client, clusterId, plan, cluster)
+		}
+
 		return *status, checkStatusDone(
 			*status,
 			CreateTargetStatuses,
@@ -233,7 +270,13 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		backoff.WithBackOff(backoff.NewConstantBackOff(5*time.Second)),
 		backoff.WithMaxElapsedTime(createTimeout),
 	); err != nil {
-		if status == "" {
+		if usesHKS(plan) {
+			// checkHKSCreateReady's errors say which node is not ready.
+			resp.Diagnostics.AddError(
+				createOperation,
+				fmt.Sprintf("cluster %d: provisioning failed (status %q): %s", clusterId, status, err),
+			)
+		} else if status == "" {
 			errUnwrapped := errors.Unwrap(err)
 			if errUnwrapped != nil {
 				resp.Diagnostics.AddError(
@@ -284,8 +327,8 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 			// exists on the appliance -- including whatever profile did or did not
 			// attach -- rather than tainting and destroying a healthy cluster. The
 			// attach failure is still surfaced through the diagnostics.
-			if rb, found, rdiag := getClusterAsState(
-				ctx, clusterId, client, plan,
+			if rb, _, found, rdiag := getClusterAsState(
+				ctx, clusterId, client, plan, false,
 			); found && !rdiag.HasError() {
 				resp.Diagnostics.Append(resp.State.Set(ctx, &rb)...)
 			} else {
@@ -298,7 +341,7 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 		}
 	}
 
-	state, found, diag := getClusterAsState(ctx, clusterId, client, plan)
+	state, read, found, diag := getClusterAsState(ctx, clusterId, client, plan, false)
 	if resp.Diagnostics.Append(diag...); resp.Diagnostics.HasError() {
 		return
 	}
@@ -321,9 +364,11 @@ func (r *Resource) Create(ctx context.Context, req resource.CreateRequest, resp 
 	// Record the appliance-hash drift baseline only now that the read-back
 	// succeeded, so private state and state move together. clusterHostHashes
 	// reads each host so the per-host sshPasswordHash map for the password we
-	// just set becomes the baseline compared on every later read.
+	// just set becomes the baseline compared on every later read. An external
+	// Kubernetes registration has no hosts; its baseline is the digest of the
+	// credentials the GET echoed back.
 	resp.Diagnostics.Append(wo.Observe(ctx, resp.Private,
-		clusterHostHashes(ctx, client, clusterId))...)
+		driftDigest(ctx, client, clusterId, state, read))...)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
@@ -394,7 +439,8 @@ func buildCreateClusterServer(
 	}
 
 	if !plan.Server.LvmEnabled.IsNull() && !plan.Server.LvmEnabled.IsUnknown() {
-		server.LvmEnabled = plan.Server.LvmEnabled.ValueBoolPointer()
+		// The API reads lvmEnabled as the string "on"; a boolean is not read.
+		server.LvmEnabled = sdk.PtrString(onOff(plan.Server.LvmEnabled.ValueBool()))
 	}
 
 	if !plan.Server.ManagementNetInterface.IsNull() && !plan.Server.ManagementNetInterface.IsUnknown() {
@@ -575,6 +621,11 @@ func buildCreateClusterServer(
 
 		cfgAnyOf := sdkfuncs.NewHvmClusterServerConfigAsAnyOf(cfg)
 		server.Config.AddClusterRequestClusterServerConfigAnyOf = &cfgAnyOf
+	// External Kubernetes: the credentials are write-only, so they are read
+	// from the config, not the plan.
+	case !plan.ConfigExternalKubernetes.IsNull() && !plan.ConfigExternalKubernetes.IsUnknown():
+		cfg := externalKubernetesConfig(plan.ConfigExternalKubernetes, config.ConfigExternalKubernetes)
+		server.Config.MapmapOfStringAny = &cfg
 	}
 
 	if req.Cluster == nil {

@@ -289,6 +289,128 @@ func modifyPlan(
 	return pending, diags
 }
 
+// Adopt plans a one-time update for a resource that has no record yet and
+// whose configuration sets a clearable attribute that needs one: a resource
+// that was imported, or last applied before the record existed. Without it,
+// an import that changes nothing is never applied, no record is written, and
+// a later removal of the attribute cannot be told from a value the server
+// computed, so it is left on the appliance.
+//
+// Adopt only acts when the plan equals the state, that is, when the
+// configuration matches the resource as imported. The update it plans then
+// re-sends the values the resource already has, so no setting changes on the
+// appliance. A configuration that differs from the imported resource is an
+// ordinary update: it applies the difference and writes the record itself,
+// and Adopt leaves it alone. The update exists so that Update runs
+// and Record writes what the configuration sets. To make Terraform run it,
+// Adopt plans the first of markers that the configuration leaves null as
+// unknown; Update reads its value back. Name computed attributes that an
+// update only reads, and none whose change replaces the resource. At least
+// one should be read-only (Computed, not Optional), which no configuration
+// can set, so the update can always be planned; MarkerAlwaysAvailable checks
+// that in a unit test.
+//
+// Adopt does nothing when a record exists, when the configuration sets no
+// such attribute (nothing to track), or when the plan already differs from
+// the state (that update writes the record). When the update is needed and
+// the configuration sets every marker it is an error, not a silent no-op: a
+// later removal would otherwise be left on the appliance. Call it from
+// ModifyPlan after Plan. It reports whether it planned the update.
+func Adopt(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+	attrs Attributes,
+	markers ...string,
+) (bool, diag.Diagnostics) {
+	return adopt(ctx, req, resp, req.Private, attrs, markers)
+}
+
+// adopt is Adopt with the private state as the package's own interface, as
+// modifyPlan is to Plan.
+func adopt(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+	private privateState,
+	attrs Attributes,
+	markers []string,
+) (bool, diag.Diagnostics) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || !resp.Plan.Raw.Equal(req.State.Raw) {
+		return false, nil
+	}
+
+	_, recorded, diags := configured(ctx, private)
+	if diags.HasError() || recorded {
+		return false, diags
+	}
+
+	schemaAttrs := req.State.Schema.GetAttributes()
+
+	tracked := false
+
+	for _, a := range attrs {
+		sa, ok := schemaAttrs[a.Name]
+		if !ok || !NeedsRecord(sa) {
+			continue
+		}
+
+		var c attr.Value
+
+		diags.Append(req.Config.GetAttribute(ctx, path.Root(a.Name), &c)...)
+		if diags.HasError() {
+			return false, diags
+		}
+
+		if c != nil && !c.IsNull() {
+			tracked = true
+
+			break
+		}
+	}
+
+	if !tracked {
+		return false, diags
+	}
+
+	for _, name := range markers {
+		var c attr.Value
+
+		diags.Append(req.Config.GetAttribute(ctx, path.Root(name), &c)...)
+		if diags.HasError() {
+			return false, diags
+		}
+
+		if c == nil || !c.IsNull() {
+			continue
+		}
+
+		diags.Append(Mark(ctx, &resp.Plan, Pending{name: {Name: name, Mode: Release}})...)
+
+		return !diags.HasError(), diags
+	}
+
+	diags.AddError("clearable attributes",
+		"this resource was imported, or last applied by an earlier release, and its configuration could not be "+
+			"recorded: no attribute is free to carry the one-time update that records it. Removing an optional "+
+			"attribute later would leave its value on the appliance. This is a bug in the provider.")
+
+	return false, diags
+}
+
+// MarkerAlwaysAvailable reports whether one of markers is read-only in the
+// schema (Computed and not Optional), so that no configuration can set it
+// and Adopt can always plan its update. A unit test in the resource calls it.
+func MarkerAlwaysAvailable(schemaAttrs map[string]schema.Attribute, markers ...string) bool {
+	for _, name := range markers {
+		if a, ok := schemaAttrs[name]; ok && a.IsComputed() && !a.IsOptional() && !a.IsRequired() {
+			return true
+		}
+	}
+
+	return false
+}
+
 // Mark sets each pending attribute in plan to null (Clear) or unknown
 // (Release). Plan does this; it is separate so it can be tested without the
 // framework's private-state type.

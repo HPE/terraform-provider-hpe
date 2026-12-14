@@ -2,17 +2,29 @@
 page_title: "hpe_morpheus_price Data Source - terraform-provider-hpe"
 subcategory: "Morpheus"
 description: |-
-  The Price data source allows details of a Price to be retrieved by its name.
+  Reads a Morpheus price by id, name or code: its type, unit, amount, markup, cost and currency, and what it applies to.
 ---
 # hpe_morpheus_price (Data Source)
 
-The Price data source allows details of a Price to be retrieved by its name.
+Reads a Morpheus price by id, name or code: its type, unit, amount, markup, cost and currency, and what it applies to.
 
 ## Example Usage
 
 ```terraform
 data "hpe_morpheus_price" "example" {
-  name = "resourceprice"
+  id = 99
+}
+```
+
+```terraform
+data "hpe_morpheus_price" "example" {
+  name = "Amazon - EBS (gp2) - US East (N. Virginia)"
+}
+```
+
+```terraform
+data "hpe_morpheus_price" "example" {
+  code = "amazon.storage.ebs.ec2.us-east-1.amazonaws.com"
 }
 ```
 
@@ -21,9 +33,27 @@ data "hpe_morpheus_price" "example" {
 
 ### Optional
 
-- `name` (String) The name of the Morpheus price
+- `code` (String) The code of the price. Set one of `id`, `name` or `code`.
+- `id` (Number) The ID of the price. Set one of `id`, `name` or `code`.
+- `name` (String) The name of the price. Set one of `id`, `name` or `code`; the name must match exactly one price.
 
 ### Read-Only
 
-- `code` (String) The code of the Morpheus price
-- `id` (Number) The ID of this resource.
+- `active` (Boolean) Whether the price is active.
+- `additional_price_unit` (String) The second unit for storage prices, for example `GB`.
+- `cost` (Number) The underlying cost per `price_unit`, in `currency`, before markup.
+- `cross_cloud_apply` (Boolean) Whether the price applies across clouds.
+- `currency` (String) The currency of the amounts.
+- `custom_price` (Number) The custom amount, for prices whose amount is set by hand.
+- `datastore_id` (Number) The ID of the datastore a `datastore` price applies to.
+- `incur_charges` (String) When the price incurs charges — `always`, `running` or `stopped`.
+- `markup` (Number) The fixed markup, in `currency`.
+- `markup_percent` (Number) The percentage markup.
+- `markup_type` (String) How the markup is applied — `fixed`, `percent` or `custom`; null for none.
+- `platform` (String) The platform a `platform` price applies to.
+- `price` (Number) The amount per `price_unit`, in `currency`.
+- `price_type` (String) What the price is for — `fixed`, `compute`, `memory`, `cores`, `storage`, `datastore`, `platform`, `software`, `load_balancer`, `load_balancer_virtual_server`, …
+- `price_unit` (String) The unit the amount is charged per — `minute`, `hour`, `day`, `month` or `year`.
+- `software` (String) The software a `software` price applies to.
+- `tenant_id` (Number) The ID of the tenant that owns the price; null for a system price.
+- `volume_type_id` (Number) The ID of the volume type a `storage` price applies to.

@@ -20,3 +20,14 @@ func TestUnitClearableClassificationIsComplete(t *testing.T) {
 		t.Fatalf("clearable classification:\n  %s", strings.Join(problems, "\n  "))
 	}
 }
+
+// The update that records an adopted plan's configuration needs an attribute
+// no configuration can set; without one, a configuration that sets every
+// marker would leave later removals on the appliance.
+func TestUnitAdoptionMarkerIsAlwaysAvailable(t *testing.T) {
+	t.Parallel()
+
+	if !clearable.MarkerAlwaysAvailable(ServicePlanResourceSchema(context.Background()).Attributes, adoptionMarkers...) {
+		t.Fatalf("none of the adoption markers %v is read-only, so a configuration can set them all", adoptionMarkers)
+	}
+}

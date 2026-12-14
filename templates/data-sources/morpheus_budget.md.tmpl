@@ -10,6 +10,12 @@ description: |-
 
 ## Example Usage
 
-{{tffile "examples/data-sources/morpheus_budget/data-source.tf"}}
+{{ tffile "examples/data-sources/morpheus_budget/example-id.tf" }}
+
+{{ tffile "examples/data-sources/morpheus_budget/example-name.tf" }}
+
+The amounts are in the account's currency (`currency`); `intervals` is the appliance's view of each
+interval of the period — the budgeted amount and the spend recorded against it so far — so a budget's
+status can be checked from Terraform.
 
 {{ .SchemaMarkdown | trimspace }}

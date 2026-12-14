@@ -79,7 +79,7 @@ type ListClusterWorkers200ResponseAllOfWorkersInner struct {
 	MaxCpu                   *int64                                                           `json:"maxCpu,omitempty"`
 	HourlyPrice              *float32                                                         `json:"hourlyPrice,omitempty"`
 	SourceImage              *ListClusterWorkers200ResponseAllOfWorkersInnerSourceImage       `json:"sourceImage,omitempty"`
-	ServerOs                 NullableString                                                   `json:"serverOs,omitempty"`
+	ServerOs                 *ListClusterWorkers200ResponseAllOfWorkersInnerServerOs          `json:"serverOs,omitempty"`
 	Volumes                  []ListClusterWorkers200ResponseAllOfWorkersInnerVolumesInner     `json:"volumes,omitempty"`
 	Controllers              []map[string]interface{}                                         `json:"controllers,omitempty"`
 	Interfaces               []ListClusterWorkers200ResponseAllOfWorkersInnerInterfacesInner  `json:"interfaces,omitempty"`
@@ -277,8 +277,8 @@ func (o ListClusterWorkers200ResponseAllOfWorkersInner) ToMap() (map[string]inte
 	if !IsNil(o.SourceImage) {
 		toSerialize["sourceImage"] = o.SourceImage
 	}
-	if o.ServerOs.IsSet() {
-		toSerialize["serverOs"] = o.ServerOs.Get()
+	if !IsNil(o.ServerOs) {
+		toSerialize["serverOs"] = o.ServerOs
 	}
 	if !IsNil(o.Volumes) {
 		toSerialize["volumes"] = o.Volumes

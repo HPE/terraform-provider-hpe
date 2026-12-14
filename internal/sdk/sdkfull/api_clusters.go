@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 )
 
@@ -2297,7 +2298,12 @@ func (r ApiDeleteClusterWorkerRequest) Execute() (*DeleteClusterWorker200Respons
 /*
 DeleteClusterWorker Delete a Worker
 
-This endpoint deletes a specified worker from a specified cluster.
+This endpoint deletes a specified worker from a specified cluster, draining the node first.
+
+Only Kubernetes clusters remove a member this way. For other cluster types (for example HVM or
+Docker) the request is refused with `400` and a `msg` stating that the cluster type
+`does not support direct removal`; remove the host as a server instead (`DELETE /api/servers/{id}`).
+A failed node is not drained: the request succeeds without removing it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param clusterId The ID of the cluster
@@ -3581,6 +3587,41 @@ type ApiGetClusterHistoryRequest struct {
 	ctx        context.Context
 	ApiService *ClustersAPIService
 	clusterId  int64
+	max        *int64
+	offset     *int64
+	sort       *string
+	direction  *string
+	phrase     *string
+}
+
+// Maximum number of records to return
+func (r ApiGetClusterHistoryRequest) Max(max int64) ApiGetClusterHistoryRequest {
+	r.max = &max
+	return r
+}
+
+// Offset records, the number of records to skip, for paginating requests
+func (r ApiGetClusterHistoryRequest) Offset(offset int64) ApiGetClusterHistoryRequest {
+	r.offset = &offset
+	return r
+}
+
+// The process property to sort by. Entries have no &#x60;name&#x60;; the default is the start date.
+func (r ApiGetClusterHistoryRequest) Sort(sort string) ApiGetClusterHistoryRequest {
+	r.sort = &sort
+	return r
+}
+
+// Sort direction. The default lists the newest entries first.
+func (r ApiGetClusterHistoryRequest) Direction(direction string) ApiGetClusterHistoryRequest {
+	r.direction = &direction
+	return r
+}
+
+// Search phrase for partial matches on name or description
+func (r ApiGetClusterHistoryRequest) Phrase(phrase string) ApiGetClusterHistoryRequest {
+	r.phrase = &phrase
+	return r
 }
 
 func (r ApiGetClusterHistoryRequest) Execute() (*GetClusterHistory200Response, *http.Response, error) {
@@ -3627,6 +3668,33 @@ func (a *ClustersAPIService) GetClusterHistoryExecute(r ApiGetClusterHistoryRequ
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.max != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "max", r.max, "form", "")
+	} else {
+		var defaultValue int64 = 25
+		r.max = &defaultValue
+	}
+	if r.offset != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "offset", r.offset, "form", "")
+	} else {
+		var defaultValue int64 = 0
+		r.offset = &defaultValue
+	}
+	if r.sort != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "sort", r.sort, "form", "")
+	} else {
+		var defaultValue string = "startDate"
+		r.sort = &defaultValue
+	}
+	if r.direction != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "direction", r.direction, "form", "")
+	} else {
+		var defaultValue string = "desc"
+		r.direction = &defaultValue
+	}
+	if r.phrase != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "phrase", r.phrase, "form", "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -9753,8 +9821,8 @@ type ApiListClustersRequest struct {
 	name       *string
 	zoneId     *int64
 	typeId     *int64
-	labels     *string
-	allLabels  *string
+	labels     *[]string
+	allLabels  *[]string
 }
 
 // Maximum number of records to return
@@ -9805,14 +9873,14 @@ func (r ApiListClustersRequest) TypeId(typeId int64) ApiListClustersRequest {
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListClustersRequest) Labels(labels string) ApiListClustersRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListClustersRequest) Labels(labels []string) ApiListClustersRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListClustersRequest) AllLabels(allLabels string) ApiListClustersRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListClustersRequest) AllLabels(allLabels []string) ApiListClustersRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -9895,10 +9963,26 @@ func (a *ClustersAPIService) ListClustersExecute(r ApiListClustersRequest) (*Lis
 		parameterAddToHeaderOrQuery(localVarQueryParams, "typeId", r.typeId, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}

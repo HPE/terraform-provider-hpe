@@ -2443,3 +2443,78 @@ resource "hpe_morpheus_user" "example" {
 		},
 	})
 }
+
+// TestAccMorpheusUserResourceEnabledOk creates a user (enabled by default),
+// disables the account in place, re-enables it, and imports it.
+func TestAccMorpheusUserResourceEnabledOk(t *testing.T) {
+	defer testhelpers.RecordResult(t)
+	capabilities.MustHaveOrSkip(t, capabilities.All)
+
+	if testing.Short() {
+		t.Skip("Skipping slow test in short mode")
+	}
+
+	providerConfig := testhelpers.ProviderBlock()
+	name := acctest.RandomWithPrefix(t.Name())
+
+	roleConfig, err := role.RenderRoleUserConfig(t, map[string]string{
+		"Name": name,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	render := func(enabled string) string {
+		return providerConfig + testhelpers.WhoamiBlock() + roleConfig + `
+resource "hpe_morpheus_user" "foo" {
+  username    = "` + name + `"
+  email       = "foo@testacc.com"
+  password_wo = "Secret123!"
+  role_ids    = [hpe_morpheus_role.example.id]
+  tenant_id   = data.hpe_morpheus_whoami.current.tenant_id
+` + enabled + `
+}`
+	}
+
+	resourceName := "hpe_morpheus_user.foo"
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: render(""),
+				Check:  resource.TestCheckResourceAttr(resourceName, "enabled", "true"),
+			},
+			{
+				Config: render("  enabled = false"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(resourceName, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.TestCheckResourceAttr(resourceName, "enabled", "false"),
+			},
+			{
+				// enabled has no default: removed from the configuration, the
+				// user stays disabled rather than being re-enabled.
+				Config: render(""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.TestCheckResourceAttr(resourceName, "enabled", "false"),
+			},
+			{
+				Config: render("  enabled = true"),
+				Check:  resource.TestCheckResourceAttr(resourceName, "enabled", "true"),
+			},
+			{
+				ResourceName:      resourceName,
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateVerifyIgnore: []string{
+					"password_wo", "password_wo_version", "write_only_revision", "require_password_change",
+				},
+			},
+		},
+	})
+}

@@ -33,5 +33,12 @@ Get an `instance` by `id`
 Get an `instance` by `name`
 {{ tffile "morpheus/framework/datasources/instance/example-name.tf" }}
 
+-> **Names and display names.** The API matches `name` against an instance's display
+name where it has one, falling back to its name only where it has none, and this data
+source then requires an exact match on `name`. An instance whose display name differs
+from its name is therefore not found by `name`: look it up by `id`, or use
+[`hpe_morpheus_instances`](instances) with a `filter` block on `display_name` or `name`,
+which matches each field directly.
+
 
 {{ .SchemaMarkdown | trimspace }}

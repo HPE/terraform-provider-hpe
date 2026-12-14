@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 )
 
@@ -291,8 +292,8 @@ type ApiListCatalogItemTypesRequest struct {
 	description *string
 	enabled     *bool
 	featured    *bool
-	labels      *string
-	allLabels   *string
+	labels      *[]string
+	allLabels   *[]string
 	code        *string
 }
 
@@ -350,14 +351,14 @@ func (r ApiListCatalogItemTypesRequest) Featured(featured bool) ApiListCatalogIt
 	return r
 }
 
-// Filter by label(s), matches records that contain any of the specified labels
-func (r ApiListCatalogItemTypesRequest) Labels(labels string) ApiListCatalogItemTypesRequest {
+// Filter by label. Repeatable — supply the parameter more than once to match records carrying any of the labels, for example &#x60;?labels&#x3D;web&amp;labels&#x3D;db&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. To require every label rather than any, use &#x60;allLabels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListCatalogItemTypesRequest) Labels(labels []string) ApiListCatalogItemTypesRequest {
 	r.labels = &labels
 	return r
 }
 
-// Filter by label(s), matches records that contain all of the specified labels
-func (r ApiListCatalogItemTypesRequest) AllLabels(allLabels string) ApiListCatalogItemTypesRequest {
+// Filter by label, requiring every label given. Repeatable — supply the parameter more than once to match only records carrying all of the labels, for example &#x60;?allLabels&#x3D;web&amp;allLabels&#x3D;production&#x60;.  Matching is a case-insensitive SQL &#x60;like&#x60;, so &#x60;%&#x60; acts as a wildcard. Given together with &#x60;labels&#x60;, both must hold. To match any label rather than every one, use &#x60;labels&#x60;.  Optional. When omitted, no label filter is applied.
+func (r ApiListCatalogItemTypesRequest) AllLabels(allLabels []string) ApiListCatalogItemTypesRequest {
 	r.allLabels = &allLabels
 	return r
 }
@@ -449,10 +450,26 @@ func (a *CatalogItemsAPIService) ListCatalogItemTypesExecute(r ApiListCatalogIte
 		parameterAddToHeaderOrQuery(localVarQueryParams, "featured", r.featured, "form", "")
 	}
 	if r.labels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "labels", r.labels, "form", "")
+		t := *r.labels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "labels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "labels", t, "form", "multi")
+		}
 	}
 	if r.allLabels != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", r.allLabels, "form", "")
+		t := *r.allLabels
+		if reflect.TypeOf(t).Kind() == reflect.Slice {
+			s := reflect.ValueOf(t)
+			for i := 0; i < s.Len(); i++ {
+				parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", s.Index(i).Interface(), "form", "multi")
+			}
+		} else {
+			parameterAddToHeaderOrQuery(localVarQueryParams, "allLabels", t, "form", "multi")
+		}
 	}
 	if r.code != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "code", r.code, "form", "")

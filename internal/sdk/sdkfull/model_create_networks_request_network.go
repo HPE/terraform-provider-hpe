@@ -53,7 +53,7 @@ type CreateNetworksRequestNetwork struct {
 	// IPv6 Network CIDR
 	CidrIPv6 *string `json:"cidrIPv6,omitempty"`
 	VlanId   *int64  `json:"vlanId,omitempty"`
-	// Network switch identifier
+	// Switch the network is bound to, as the network type defines it. For an HVM standard network (`ovsPortGroup`) on a Morpheus 9.1 cluster with per-cluster virtual switches this is the virtual switch's libvirt network name (`hvmnetN`), as returned by the `hvm-vswitch-or-router` option source; on earlier releases it is the OVS bridge router.
 	SwitchId      *string                                    `json:"switchId,omitempty"`
 	NetworkServer *CreateNetworksRequestNetworkNetworkServer `json:"networkServer,omitempty"`
 	// Transport zone of an NSX-T segment (type `nsxtLogicalSwitch`) on NSX-T 2.x. Not editable after create and not returned by the API.

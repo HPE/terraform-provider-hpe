@@ -21,22 +21,24 @@ var _ MappedNullable = &ListClusterLayouts200ResponseAllOfLayoutsInner{}
 
 // ListClusterLayouts200ResponseAllOfLayoutsInner struct for ListClusterLayouts200ResponseAllOfLayoutsInner
 type ListClusterLayouts200ResponseAllOfLayoutsInner struct {
-	Id                      *int64                                                              `json:"id,omitempty"`
-	InternalId              *string                                                             `json:"internalId,omitempty"`
-	ServerCount             *int64                                                              `json:"serverCount,omitempty"`
-	DateCreated             *time.Time                                                          `json:"dateCreated,omitempty"`
-	Code                    *string                                                             `json:"code,omitempty"`
-	LastUpdated             *time.Time                                                          `json:"lastUpdated,omitempty"`
-	HasAutoScale            *bool                                                               `json:"hasAutoScale,omitempty"`
-	MemoryRequirement       *int64                                                              `json:"memoryRequirement,omitempty"`
-	ClusterVersion          *string                                                             `json:"clusterVersion,omitempty"`
-	ComputeVersion          *string                                                             `json:"computeVersion,omitempty"`
-	HasSettings             *bool                                                               `json:"hasSettings,omitempty"`
-	SortOrder               *int64                                                              `json:"sortOrder,omitempty"`
-	HasConfig               *bool                                                               `json:"hasConfig,omitempty"`
-	Name                    *string                                                             `json:"name,omitempty"`
-	Creatable               *bool                                                               `json:"creatable,omitempty"`
-	Enabled                 *bool                                                               `json:"enabled,omitempty"`
+	Id                *int64     `json:"id,omitempty"`
+	InternalId        *string    `json:"internalId,omitempty"`
+	ServerCount       *int64     `json:"serverCount,omitempty"`
+	DateCreated       *time.Time `json:"dateCreated,omitempty"`
+	Code              *string    `json:"code,omitempty"`
+	LastUpdated       *time.Time `json:"lastUpdated,omitempty"`
+	HasAutoScale      *bool      `json:"hasAutoScale,omitempty"`
+	MemoryRequirement *int64     `json:"memoryRequirement,omitempty"`
+	ClusterVersion    *string    `json:"clusterVersion,omitempty"`
+	ComputeVersion    *string    `json:"computeVersion,omitempty"`
+	HasSettings       *bool      `json:"hasSettings,omitempty"`
+	SortOrder         *int64     `json:"sortOrder,omitempty"`
+	HasConfig         *bool      `json:"hasConfig,omitempty"`
+	Name              *string    `json:"name,omitempty"`
+	Creatable         *bool      `json:"creatable,omitempty"`
+	Enabled           *bool      `json:"enabled,omitempty"`
+	// Whether the layout supports an offline (image server) installation. Morpheus checks it when a Kubernetes cluster is created on a layout whose provision type adds volumes: `config.imageServer` is rejected if the layout does not support it. Manual layouts are not checked.
+	OfflineSupported        *bool                                                               `json:"offlineSupported,omitempty"`
 	Description             *string                                                             `json:"description,omitempty"`
 	GroupType               NullableListClusterLayouts200ResponseAllOfLayoutsInnerGroupType     `json:"groupType,omitempty"`
 	Labels                  []string                                                            `json:"labels,omitempty"`
@@ -111,6 +113,9 @@ func (o ListClusterLayouts200ResponseAllOfLayoutsInner) ToMap() (map[string]inte
 	}
 	if !IsNil(o.Enabled) {
 		toSerialize["enabled"] = o.Enabled
+	}
+	if !IsNil(o.OfflineSupported) {
+		toSerialize["offlineSupported"] = o.OfflineSupported
 	}
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description

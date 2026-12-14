@@ -24,6 +24,69 @@ service_plan:
             imports:
             - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier
             schema_definition: setplanmodifier.UseStateForUnknown()
+    editable:
+      bool:
+        computed_optional_required: computed_optional
+        description: >-
+          Whether the plan can be changed after it is created; defaults to true. Set on create only
+          (changing it replaces the plan). Morpheus ignores changes to the other properties of a plan that
+          is not editable — except its price sets, permissions, visibility and ranges — so the provider
+          refuses to plan such a change.
+        plan_modifiers:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier
+            schema_definition: boolplanmodifier.UseStateForUnknown()
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier
+            schema_definition: boolplanmodifier.RequiresReplace()
+    tenant_ids:
+      set:
+        computed_optional_required: computed_optional
+        description: >-
+          The IDs of the tenants that can see the plan when `visibility` is `private` (a public plan is
+          visible to every tenant). The tenant the provider is signed in as always can and is not listed.
+          Remove it to clear. Master tenant only: Morpheus does not report a plan's tenants to any other
+          tenant, so the provider refuses it there.
+        element_type:
+          int64: {}
+        plan_modifiers:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier
+            schema_definition: setplanmodifier.UseStateForUnknown()
+    resource_permissions:
+      single_nested:
+        computed_optional_required: computed_optional
+        description: >-
+          The groups the plan is offered in for provisioning and reconfiguring. Not set, the plan is
+          offered in every group (`all = true`). Set `all = true`, or `group_ids`; an empty block offers
+          the plan in no group. Removing the block keeps the current setting.
+        plan_modifiers:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier
+            schema_definition: objectplanmodifier.UseStateForUnknown()
+        attributes:
+          - name: all
+            bool:
+              computed_optional_required: computed_optional
+              description: Offer the plan in every group. Defaults to false when the block is set.
+              default:
+                static: false
+          - name: group_ids
+            set:
+              computed_optional_required: computed_optional
+              description: The IDs of the groups the plan is offered in when `all` is false. Defaults to none.
+              element_type:
+                int64: {}
+              default:
+                custom:
+                  imports:
+                  - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault
+                  - path: github.com/hashicorp/terraform-plugin-framework/attr
+                  schema_definition: setdefault.StaticValue(types.SetValueMust(types.Int64Type, []attr.Value{}))
     config_ranges:
       single_nested:
         computed_optional_required: optional
@@ -38,9 +101,17 @@ service_plan:
           - name: max_per_disk_size
             int64: {computed_optional_required: optional, description: Custom max per disk size in GB}
           - name: min_memory
-            int64: {computed_optional_required: optional, description: Custom min memory in bytes}
+            int64:
+              computed_optional_required: optional
+              description: >-
+                Custom min memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type`
+                (MiB or GiB), which is how the appliance stores it.
           - name: max_memory
-            int64: {computed_optional_required: optional, description: Custom max memory in bytes}
+            int64:
+              computed_optional_required: optional
+              description: >-
+                Custom max memory in bytes. On Morpheus 9.1 and later a whole number of `memory_size_type`
+                (MiB or GiB), which is how the appliance stores it.
           - name: min_cores
             int64: {computed_optional_required: optional, description: Custom min cores}
           - name: max_cores
@@ -69,6 +140,11 @@ service_plan:
     - service_plan.max_cpu
     - service_plan.max_disks
     - service_plan.sort_order
+    - service_plan.visibility
+    - service_plan.region_code
+    - service_plan.max_gpus
+    - service_plan.custom_max_data_storage
+    - service_plan.last_updated
     - service_plan.config.storage_size_type
     - service_plan.config.memory_size_type
   moves:
@@ -78,10 +154,22 @@ service_plan:
     - template-price_set_ids: price_set_ids
     - template-provision_type_code: provision_type_code
     - template-custom_cpu: custom_cpu
+    - template-editable: editable
+    - template-tenant_ids: tenant_ids
+    - template-resource_permissions: resource_permissions
   overrides:
     id:
       computed_optional_required: computed_optional
       description: The ID of the service plan
+      state_for_unknown: true
+    last_updated:
+      # Read-only, so no configuration can set it: the one attribute ModifyPlan
+      # can always plan as unknown to run the update that records an adopted
+      # plan's configuration (see adoptionMarkers). It keeps its prior value in
+      # a plan that changes nothing; ModifyPlan plans it as unknown whenever an
+      # update is planned, since every update changes it.
+      computed_optional_required: computed
+      description: When the service plan was last updated on the appliance.
       state_for_unknown: true
     name:
       computed_optional_required: required
@@ -130,9 +218,45 @@ service_plan:
       computed_optional_required: computed_optional
       description: Sort order
       state_for_unknown: true
+    visibility:
+      computed_optional_required: computed_optional
+      description: >-
+        Who can see the plan: `public` (every tenant) or `private` (the owning tenant and `tenant_ids`).
+        Defaults to `public`; a plan created by a sub-tenant is always `private`.
+      state_for_unknown: true
+      one_of: [public, private]
+    region_code:
+      # Computed as well as optional: a plan that already has a region, imported
+      # or managed from before the attribute existed, keeps it when the
+      # configuration never mentions it. A region that was configured and is then
+      # removed is still cleared (see clearableAttributes).
+      computed_optional_required: computed_optional
+      description: >-
+        The region code of the clouds the plan is offered in, for cloud types whose plans are regional
+        (Amazon, Azure, Alibaba, ...). Not set, the plan is offered in every region. Remove it to clear;
+        a plan that already has a region keeps it when the attribute was never set.
+      state_for_unknown: true
+    max_gpus:
+      computed_optional_required: computed_optional
+      description: Max number of GPUs
+      state_for_unknown: true
+    custom_max_data_storage:
+      computed_optional_required: computed_optional
+      description: >-
+        Can be used to enable / disable customizable data (additional) volume sizes. Not set, a new plan
+        has it disabled and an existing plan keeps its current setting.
+      # The spec's request body carries default: false. A schema default would plan
+      # false for a plan that has the setting enabled and is managed without the
+      # attribute -- imported, or managed from before the attribute existed -- and
+      # the update would disable it. Unset means "leave it": the state value
+      # carries over.
+      remove_default: true
+      state_for_unknown: true
     memory_size_type:
       computed_optional_required: computed_optional
-      description: Specifies range min / max memory multiplier
+      description: >-
+        The unit the Morpheus UI shows the plan's memory and memory ranges in, `mb` (the default) or
+        `gb`. The attributes themselves are in bytes.
     storage_size_type:
       computed_optional_required: computed_optional
       description: Specifies range min / max storage multiplier

@@ -18,11 +18,11 @@ import (
 // checks if the AddServicePlansRequestServicePlanPermissionsResourcePermissions type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &AddServicePlansRequestServicePlanPermissionsResourcePermissions{}
 
-// AddServicePlansRequestServicePlanPermissionsResourcePermissions Group (site) related access to view servicePlan when visibility is private.
+// AddServicePlansRequestServicePlanPermissionsResourcePermissions The groups (sites) the plan is offered in for provisioning and reconfiguring. The caller's permission record is created from this object on create; omitted, the plan is offered in every group.
 type AddServicePlansRequestServicePlanPermissionsResourcePermissions struct {
-	// Gives all groups (sites) permission to Provision and Reconfigure with servicePlan.
-	AllSites *bool `json:"allSites,omitempty"`
-	// Group (site) permissions that determines what Groups the Service Plan will be available in for Provisioning and Reconfigure.
+	// Offer the plan in every group. Omitted on create, true. The older `allSites` key is read only when true; use `all`.
+	All *bool `json:"all,omitempty"`
+	// The groups the plan is offered in when `all` is false.
 	Sites                []AddServicePlansRequestServicePlanPermissionsResourcePermissionsSitesInner `json:"sites,omitempty"`
 	AdditionalProperties map[string]interface{}                                                      `json:",remain"`
 }
@@ -39,8 +39,8 @@ func (o AddServicePlansRequestServicePlanPermissionsResourcePermissions) Marshal
 
 func (o AddServicePlansRequestServicePlanPermissionsResourcePermissions) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.AllSites) {
-		toSerialize["allSites"] = o.AllSites
+	if !IsNil(o.All) {
+		toSerialize["all"] = o.All
 	}
 	if !IsNil(o.Sites) {
 		toSerialize["sites"] = o.Sites

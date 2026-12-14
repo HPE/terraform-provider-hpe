@@ -65,3 +65,13 @@ instance:
       string_length_at_least: 1
       conflicts_with: [id]
       computed_optional_required: computed_optional
+      description: >-
+        The name of the instance to look up.
+
+
+        The API's name filter compares the display name where an instance has
+        one and falls back to the name only where it has none, and the result
+        is then checked for an exact match on `name`. An instance whose
+        display name differs from its name therefore cannot be found this way:
+        look it up by `id`, or use `hpe_morpheus_instances` with a `filter` on
+        `display_name` or `name`.

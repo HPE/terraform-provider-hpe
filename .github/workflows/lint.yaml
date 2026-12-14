@@ -61,14 +61,16 @@ jobs:
           # cache (see below).
           go-version-file: go.mod
 
-      # The vendored Morpheus SDK (internal/sdk) is ~9.5k generated files pulled
-      # in by ~260 packages. golangci-lint's config `paths:` exclusion only drops
-      # their *reported* issues -- if they are in the target set it still parses
-      # and type-checks every one of them, which is what drove peak memory past
-      # the runner's ~7 GB and killed the job (exit 143). Filtering them out of the
-      # target set here keeps them as a cheap compiled dependency (loaded from
-      # export data) rather than an analysis target. This mirrors the Makefile
-      # `lint` target so this workflow and `make lint` cover the same packages.
+      # The vendored Morpheus SDK (internal/sdk) is thousands of generated files
+      # pulled in by ~260 packages. golangci-lint's config `paths:` exclusion only
+      # drops their *reported* issues -- if they are in the target set it still
+      # parses, type-checks and lints every one of them, which is what drove peak
+      # memory past the runner's ~7 GB and killed the job (exit 143). Filtering
+      # them out of the target set here keeps them as a cheap compiled dependency
+      # (loaded from export data; only the few fact-carrying analyzers read them,
+      # briefly, on a cold cache) rather than an analysis target. This mirrors
+      # the Makefile `lint` target so this workflow and `make lint` cover the
+      # same packages.
       - name: Compute lint targets (exclude vendored SDK)
         id: pkgs
         run: |
@@ -103,5 +105,5 @@ jobs:
       - name: golangci-lint (reduced set)
         uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.13.2
+          version: v2.15.0
           args: --disable=gosec,unused,staticcheck,govet ${{ steps.pkgs.outputs.dirs }}

@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -25,8 +26,19 @@ func ImagesDataSourceSchema(ctx context.Context) schema.Schema {
 			"all_labels": schema.StringAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Filter by label, requiring every given label to be present rather than any.",
-				MarkdownDescription: "Filter by label, requiring every given label to be present rather than any.",
+				Description:         "Deprecated. Filter by one label that must be present; `all_labels_set` takes several. With one label this is the same as `labels`.",
+				MarkdownDescription: "Deprecated. Filter by one label that must be present; `all_labels_set` takes several. With one label this is the same as `labels`.",
+				DeprecationMessage:  "Use all_labels_set, which takes several labels. all_labels will be removed in a future release.",
+				Validators: []validator.String{
+					stringvalidator.ConflictsWith(path.Expressions{path.MatchRoot("all_labels_set")}...),
+				},
+			},
+			"all_labels_set": schema.SetAttribute{
+				ElementType:         types.StringType,
+				Optional:            true,
+				Computed:            true,
+				Description:         "Filter by label, requiring every label given to be present rather than any. Given together with `labels_set`, both must hold.",
+				MarkdownDescription: "Filter by label, requiring every label given to be present rather than any. Given together with `labels_set`, both must hold.",
 			},
 			"description": schema.SetAttribute{
 				ElementType:         types.StringType,
@@ -312,8 +324,19 @@ func ImagesDataSourceSchema(ctx context.Context) schema.Schema {
 			"labels": schema.StringAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Filter by label. Images carrying any of the given labels match.",
-				MarkdownDescription: "Filter by label. Images carrying any of the given labels match.",
+				Description:         "Deprecated. Filter by one label; `labels_set` takes several. Matching is case-insensitive; `%` acts as a wildcard.",
+				MarkdownDescription: "Deprecated. Filter by one label; `labels_set` takes several. Matching is case-insensitive; `%` acts as a wildcard.",
+				DeprecationMessage:  "Use labels_set, which takes several labels. labels will be removed in a future release.",
+				Validators: []validator.String{
+					stringvalidator.ConflictsWith(path.Expressions{path.MatchRoot("labels_set")}...),
+				},
+			},
+			"labels_set": schema.SetAttribute{
+				ElementType:         types.StringType,
+				Optional:            true,
+				Computed:            true,
+				Description:         "Filter by label. An image matches if it carries any of the labels given. Matching is case-insensitive; `%` acts as a wildcard.",
+				MarkdownDescription: "Filter by label. An image matches if it carries any of the labels given. Matching is case-insensitive; `%` acts as a wildcard.",
 			},
 			"phrase": schema.StringAttribute{
 				Optional:            true,
@@ -371,6 +394,7 @@ func ImagesDataSourceSchema(ctx context.Context) schema.Schema {
 
 type ImagesModel struct {
 	AllLabels          types.String `tfsdk:"all_labels"`
+	AllLabelsSet       types.Set    `tfsdk:"all_labels_set"`
 	Description        types.Set    `tfsdk:"description"`
 	Direction          types.String `tfsdk:"direction"`
 	FilterType         types.String `tfsdk:"filter_type"`
@@ -379,6 +403,7 @@ type ImagesModel struct {
 	Images             types.Set    `tfsdk:"images"`
 	IncludeSystemImage types.Bool   `tfsdk:"include_system_image"`
 	Labels             types.String `tfsdk:"labels"`
+	LabelsSet          types.Set    `tfsdk:"labels_set"`
 	Phrase             types.String `tfsdk:"phrase"`
 	Sort               types.String `tfsdk:"sort"`
 	SystemImage        types.Bool   `tfsdk:"system_image"`

@@ -287,6 +287,7 @@ type ApiListBudgetsRequest struct {
 	direction  *string
 	phrase     *string
 	name       *string
+	stats      *bool
 }
 
 // Maximum number of records to return
@@ -322,6 +323,12 @@ func (r ApiListBudgetsRequest) Phrase(phrase string) ApiListBudgetsRequest {
 // Filter by name
 func (r ApiListBudgetsRequest) Name(name string) ApiListBudgetsRequest {
 	r.name = &name
+	return r
+}
+
+// Load each budget&#39;s &#x60;stats&#x60; (and so its &#x60;currency&#x60;); slower, off by default.
+func (r ApiListBudgetsRequest) Stats(stats bool) ApiListBudgetsRequest {
+	r.stats = &stats
 	return r
 }
 
@@ -395,6 +402,9 @@ func (a *BudgetsAPIService) ListBudgetsExecute(r ApiListBudgetsRequest) (*ListBu
 	}
 	if r.name != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "name", r.name, "form", "")
+	}
+	if r.stats != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "stats", r.stats, "form", "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}

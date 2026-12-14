@@ -58,11 +58,15 @@ func (r *Resource) Schema(
 	resp.Schema = ServicePlanResourceSchema(ctx)
 }
 
-// populate service plan resource model with current API values
+// populate service plan resource model with current API values. prior is the
+// config_ranges the plan (on create and update) or the prior state (on a
+// refresh; null on import) carries: it decides how an appliance ranges object
+// with no value in it is read back.
 func getServicePlanAsState(
 	ctx context.Context,
 	id int64,
 	client *sdk.APIClient,
+	prior ConfigRangesValue,
 ) (ServicePlanModel, bool, diag.Diagnostics) {
 	var state ServicePlanModel
 	var diags diag.Diagnostics
@@ -120,12 +124,41 @@ func getServicePlanAsState(
 			apiConfig.Ranges.MaxPerDiskSize.Get(),
 		)
 
-		configRangesValue, diags := NewConfigRangesValue(
-			ConfigRangesValue{}.AttributeTypes(ctx), configRanges,
-		)
+		// After an edit in the Morpheus UI the plan's config.ranges is an
+		// object whose members are all empty ("" or null): no range at all,
+		// which a configuration that sets no config_ranges must read back as
+		// null, not as a block of nulls (an inconsistent result after apply,
+		// and a diff the resource cannot apply on refresh). MORPH-21044.
+		//
+		// A configuration that does set the block with every member null (an
+		// empty block, or members that all evaluate to null) plans an object
+		// of nulls, and must read that back: collapsing it to null would be
+		// the same inconsistent result the other way round.
+		if allNull(configRanges) && (prior.IsNull() || prior.IsUnknown()) {
+			state.ConfigRanges = NewConfigRangesValueNull()
+		} else {
+			configRangesValue, diags := NewConfigRangesValue(
+				ConfigRangesValue{}.AttributeTypes(ctx), configRanges,
+			)
+			if diags.HasError() {
+				return state, false, diags
+			}
+			state.ConfigRanges = configRangesValue
+		}
+	} else if !prior.IsNull() && !prior.IsUnknown() {
+		// No ranges object at all on the appliance, and a configured block:
+		// the block reads back with every member null, so a block configured
+		// that way matches and one with values shows them as to be set.
+		nulls := map[string]attr.Value{}
+		for name := range (ConfigRangesValue{}).AttributeTypes(ctx) {
+			nulls[name] = types.Int64Null()
+		}
+
+		configRangesValue, diags := NewConfigRangesValue(ConfigRangesValue{}.AttributeTypes(ctx), nulls)
 		if diags.HasError() {
 			return state, false, diags
 		}
+
 		state.ConfigRanges = configRangesValue
 	}
 
@@ -149,6 +182,18 @@ func getServicePlanAsState(
 
 	if sp.ServicePlan.ProvisionType != nil {
 		state.ProvisionTypeCode = convert.StrToType(sp.ServicePlan.ProvisionType.Code)
+	}
+
+	state.Visibility = convert.StrToType(sp.ServicePlan.Visibility)
+	state.RegionCode = convert.StrToType(sp.ServicePlan.RegionCode.Get())
+	state.Editable = convert.BoolToType(sp.ServicePlan.Editable)
+	state.MaxGpus = convert.Int64ToType(sp.ServicePlan.MaxGpus.Get())
+	state.CustomMaxDataStorage = convert.BoolToType(sp.ServicePlan.CustomMaxDataStorage.Get())
+	state.LastUpdated = convert.TimeToType(sp.ServicePlan.LastUpdated)
+
+	diags.Append(readPermissions(ctx, &state, sp.ServicePlan.Permissions)...)
+	if diags.HasError() {
+		return state, false, diags
 	}
 
 	return state, true, diags
@@ -298,14 +343,37 @@ func setOptionalScalarsInCreate(
 	if !plan.SortOrder.IsNull() && !plan.SortOrder.IsUnknown() {
 		addServicePlan.SortOrder = plan.SortOrder.ValueInt64Pointer()
 	}
+
+	if !plan.Visibility.IsNull() && !plan.Visibility.IsUnknown() {
+		addServicePlan.Visibility = plan.Visibility.ValueStringPointer()
+	}
+
+	if !plan.RegionCode.IsNull() && !plan.RegionCode.IsUnknown() {
+		addServicePlan.RegionCode = plan.RegionCode.ValueStringPointer()
+	}
+
+	// Set on create only: an update does not bind it.
+	if !plan.Editable.IsNull() && !plan.Editable.IsUnknown() {
+		addServicePlan.Editable = plan.Editable.ValueBoolPointer()
+	}
+
+	if !plan.MaxGpus.IsNull() && !plan.MaxGpus.IsUnknown() {
+		addServicePlan.MaxGpus = plan.MaxGpus.ValueInt64Pointer()
+	}
+
+	if !plan.CustomMaxDataStorage.IsNull() && !plan.CustomMaxDataStorage.IsUnknown() {
+		addServicePlan.CustomMaxDataStorage = plan.CustomMaxDataStorage.ValueBoolPointer()
+	}
 }
 
-// helper function to nest schema values into config struct
+// helper function to nest schema values into config struct. The memory
+// ranges are sent as the appliance expects them; see memory_ranges.go.
 func setConfigInCreate(
-	_ context.Context,
+	ctx context.Context,
+	client *sdk.APIClient,
 	plan *ServicePlanModel,
 	addServicePlan *sdk.AddServicePlansRequestServicePlan,
-) {
+) error {
 	config := &sdk.AddServicePlansRequestServicePlanConfig{}
 
 	// top level fields first
@@ -320,12 +388,13 @@ func setConfigInCreate(
 	if !plan.ConfigRanges.IsNull() {
 		ranges := &sdk.AddServicePlansRequestServicePlanConfigRanges{}
 
-		if !plan.ConfigRanges.MinMemory.IsNull() {
-			ranges.MinMemory = plan.ConfigRanges.MinMemory.ValueInt64Pointer()
+		minMemory, maxMemory, err := memoryRangesFor(ctx, client, plan)
+		if err != nil {
+			return err
 		}
-		if !plan.ConfigRanges.MaxMemory.IsNull() {
-			ranges.MaxMemory = plan.ConfigRanges.MaxMemory.ValueInt64Pointer()
-		}
+		ranges.MinMemory = minMemory
+		ranges.MaxMemory = maxMemory
+
 		if !plan.ConfigRanges.MinStorage.IsNull() {
 			ranges.MinStorage = plan.ConfigRanges.MinStorage.ValueInt64Pointer()
 		}
@@ -360,14 +429,92 @@ func setConfigInCreate(
 		config.Ranges = ranges
 	}
 	addServicePlan.Config = config
+
+	return nil
 }
 
-// helper function to nest schema values into config struct for updates
+// memoryRangesFor returns the configured memory ranges as they are to be
+// sent — nil for one that is not configured — looking the appliance's
+// handling up only when one is.
+func memoryRangesFor(ctx context.Context, client *sdk.APIClient, plan *ServicePlanModel) (*int64, *int64, error) {
+	minSet := !plan.ConfigRanges.MinMemory.IsNull() && !plan.ConfigRanges.MinMemory.IsUnknown()
+	maxSet := !plan.ConfigRanges.MaxMemory.IsNull() && !plan.ConfigRanges.MaxMemory.IsUnknown()
+	if !minSet && !maxSet {
+		return nil, nil, nil
+	}
+
+	unit := "mb"
+	if !plan.MemorySizeType.IsNull() && !plan.MemorySizeType.IsUnknown() && plan.MemorySizeType.ValueString() != "" {
+		unit = plan.MemorySizeType.ValueString()
+	}
+
+	divisor, err := memoryRangeDivisor(ctx, client, unit)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var minMemory, maxMemory *int64
+	if minSet {
+		v, err := memoryRangeToSend("min_memory", plan.ConfigRanges.MinMemory.ValueInt64(), divisor, unit)
+		if err != nil {
+			return nil, nil, err
+		}
+		minMemory = &v
+	}
+	if maxSet {
+		v, err := memoryRangeToSend("max_memory", plan.ConfigRanges.MaxMemory.ValueInt64(), divisor, unit)
+		if err != nil {
+			return nil, nil, err
+		}
+		maxMemory = &v
+	}
+
+	return minMemory, maxMemory, nil
+}
+
+// configuredMemoryRanges returns the configured memory ranges in bytes, by
+// attribute name, for the check against what the appliance stored.
+func configuredMemoryRanges(plan *ServicePlanModel) map[string]*int64 {
+	out := map[string]*int64{}
+	if plan.ConfigRanges.IsNull() || plan.ConfigRanges.IsUnknown() {
+		return out
+	}
+
+	if !plan.ConfigRanges.MinMemory.IsNull() && !plan.ConfigRanges.MinMemory.IsUnknown() {
+		out["min_memory"] = plan.ConfigRanges.MinMemory.ValueInt64Pointer()
+	}
+	if !plan.ConfigRanges.MaxMemory.IsNull() && !plan.ConfigRanges.MaxMemory.IsUnknown() {
+		out["max_memory"] = plan.ConfigRanges.MaxMemory.ValueInt64Pointer()
+	}
+
+	return out
+}
+
+// storedMemoryRanges returns the memory ranges read back, by attribute name.
+func storedMemoryRanges(state *ServicePlanModel) map[string]*int64 {
+	out := map[string]*int64{}
+	if state.ConfigRanges.IsNull() || state.ConfigRanges.IsUnknown() {
+		return out
+	}
+
+	if !state.ConfigRanges.MinMemory.IsNull() {
+		out["min_memory"] = state.ConfigRanges.MinMemory.ValueInt64Pointer()
+	}
+	if !state.ConfigRanges.MaxMemory.IsNull() {
+		out["max_memory"] = state.ConfigRanges.MaxMemory.ValueInt64Pointer()
+	}
+
+	return out
+}
+
+// helper function to nest schema values into config struct for updates. The
+// memory ranges are sent as the appliance expects them; see memory_ranges.go.
 func setConfigInUpdate(
-	_ context.Context,
+	ctx context.Context,
+	client *sdk.APIClient,
 	plan *ServicePlanModel,
 	updateServicePlan *sdk.UpdateServicePlansRequestServicePlan,
-) {
+) error {
 	config := &sdk.UpdateServicePlansRequestServicePlanConfig{}
 
 	// top level config fields
@@ -381,12 +528,14 @@ func setConfigInUpdate(
 	// ConfigRanges
 	if !plan.ConfigRanges.IsNull() {
 		ranges := sdk.UpdateServicePlansRequestServicePlanConfigRanges{}
-		if !plan.ConfigRanges.MinMemory.IsNull() {
-			ranges.MinMemory = plan.ConfigRanges.MinMemory.ValueInt64Pointer()
+
+		minMemory, maxMemory, err := memoryRangesFor(ctx, client, plan)
+		if err != nil {
+			return err
 		}
-		if !plan.ConfigRanges.MaxMemory.IsNull() {
-			ranges.MaxMemory = plan.ConfigRanges.MaxMemory.ValueInt64Pointer()
-		}
+		ranges.MinMemory = minMemory
+		ranges.MaxMemory = maxMemory
+
 		if !plan.ConfigRanges.MinStorage.IsNull() {
 			ranges.MinStorage = plan.ConfigRanges.MinStorage.ValueInt64Pointer()
 		}
@@ -421,6 +570,8 @@ func setConfigInUpdate(
 	}
 
 	updateServicePlan.Config = config
+
+	return nil
 }
 
 func (r *Resource) Create(
@@ -487,7 +638,18 @@ func (r *Resource) Create(
 
 	setOptionalScalarsInCreate(&plan, addServicePlan)
 
-	setConfigInCreate(ctx, &plan, addServicePlan)
+	if err := setConfigInCreate(ctx, client, &plan, addServicePlan); err != nil {
+		resp.Diagnostics.AddError("create service plan resource", "service plan "+name+": "+err.Error())
+
+		return
+	}
+
+	perms, pdiags := permissionsForCreate(ctx, plan)
+	resp.Diagnostics.Append(pdiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	addServicePlan.Permissions = perms
 
 	addServicePlanRequest := &sdk.AddServicePlansRequest{ServicePlan: *addServicePlan}
 
@@ -524,7 +686,7 @@ func (r *Resource) Create(
 		})
 	}
 
-	state, found, diags := getServicePlanAsState(ctx, id, client)
+	state, found, diags := getServicePlanAsState(ctx, id, client, plan.ConfigRanges)
 	if !found && !diags.HasError() {
 		diags.AddError("failed to read service plan state", fmt.Sprintf("Service plan %d was created but could not be read", id))
 	}
@@ -538,6 +700,15 @@ func (r *Resource) Create(
 
 		return
 	}
+
+	if err := memoryRangesAsStored(configuredMemoryRanges(&plan), storedMemoryRanges(&state)); err != nil {
+		resp.Diagnostics.AddError("create service plan resource", fmt.Sprintf("service plan %d was created but %s", id, err.Error()))
+		taintResourceState(id)
+
+		return
+	}
+
+	state.TenantIds = keepEmptyShape(ctx, plan.TenantIds, state.TenantIds)
 
 	resp.Diagnostics.Append(clearable.Record(ctx, req.Config, resp.Private, clearableAttributes)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -637,6 +808,21 @@ func (r *Resource) Update(
 		servicePlan.SortOrder = plan.SortOrder.ValueInt64Pointer()
 	}
 
+	if !plan.Visibility.IsNull() && !plan.Visibility.IsUnknown() {
+		servicePlan.Visibility = plan.Visibility.ValueStringPointer()
+	}
+
+	// Sent when known, null when being cleared, not sent otherwise.
+	clearable.NullableString(pending, "region_code", plan.RegionCode, &servicePlan.RegionCode)
+
+	if !plan.MaxGpus.IsNull() && !plan.MaxGpus.IsUnknown() {
+		servicePlan.MaxGpus = plan.MaxGpus.ValueInt64Pointer()
+	}
+
+	if !plan.CustomMaxDataStorage.IsNull() && !plan.CustomMaxDataStorage.IsUnknown() {
+		servicePlan.CustomMaxDataStorage = plan.CustomMaxDataStorage.ValueBoolPointer()
+	}
+
 	// The planned price sets when known; an empty list — every price set
 	// removed — when the attribute is being cleared.
 	priceSetIDs, sendPriceSets, psdiags := pending.Int64s(ctx, "price_set_ids", plan.PriceSetIds)
@@ -653,14 +839,26 @@ func (r *Resource) Update(
 		servicePlan.PriceSets = updatePricesets
 	}
 
-	setConfigInUpdate(ctx, &plan, servicePlan)
-
 	client, err := r.NewClient(ctx)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"update service plan resource",
 			"failed to create client: "+err.Error(),
 		)
+
+		return
+	}
+
+	// The tenants and the group permissions; see permissions.go.
+	perms, permdiags := permissionsForUpdate(ctx, plan, pending, currentGroupPermissions(client, id))
+	resp.Diagnostics.Append(permdiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	servicePlan.Permissions = perms
+
+	if err := setConfigInUpdate(ctx, client, &plan, servicePlan); err != nil {
+		resp.Diagnostics.AddError("update service plan resource", fmt.Sprintf("service plan %d: %s", id, err.Error()))
 
 		return
 	}
@@ -692,7 +890,7 @@ func (r *Resource) Update(
 		return
 	}
 
-	updatedState, found, diags := getServicePlanAsState(ctx, id, client)
+	updatedState, found, diags := getServicePlanAsState(ctx, id, client, plan.ConfigRanges)
 	if !found && !diags.HasError() {
 		diags.AddError("update service plan resource", fmt.Sprintf("service plan %d not found after update", id))
 	}
@@ -705,6 +903,14 @@ func (r *Resource) Update(
 
 		return
 	}
+
+	if err := memoryRangesAsStored(configuredMemoryRanges(&plan), storedMemoryRanges(&updatedState)); err != nil {
+		resp.Diagnostics.AddError("update service plan resource", fmt.Sprintf("service plan %d: %s", id, err.Error()))
+
+		return
+	}
+
+	updatedState.TenantIds = keepEmptyShape(ctx, plan.TenantIds, updatedState.TenantIds)
 
 	resp.Diagnostics.Append(clearable.Record(ctx, req.Config, resp.Private, clearableAttributes)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &updatedState)...)
@@ -733,7 +939,7 @@ func (r *Resource) Read(
 	}
 
 	id := plan.Id.ValueInt64()
-	state, found, diags := getServicePlanAsState(ctx, id, client)
+	state, found, diags := getServicePlanAsState(ctx, id, client, plan.ConfigRanges)
 	if diags.HasError() {
 		resp.Diagnostics.Append(diags...)
 
@@ -748,6 +954,8 @@ func (r *Resource) Read(
 
 		return
 	}
+
+	state.TenantIds = keepEmptyShape(ctx, plan.TenantIds, state.TenantIds)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
@@ -935,4 +1143,15 @@ func (r *Resource) ValidateConfig(
 			}
 		}
 	}
+}
+
+// allNull reports whether every value of an attribute map is null.
+func allNull(values map[string]attr.Value) bool {
+	for _, v := range values {
+		if !v.IsNull() {
+			return false
+		}
+	}
+
+	return true
 }

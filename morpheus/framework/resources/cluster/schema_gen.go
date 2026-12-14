@@ -10,6 +10,9 @@ import (
 	"github.com/HPE/terraform-provider-hpe/utils/modifiers"
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
 	"github.com/hashicorp/terraform-plugin-framework-validators/dynamicvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -59,7 +62,198 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "Generic cluster configuration, for cluster types without a typed block; kept in state as configured. On import the appliance's configuration is adopted, less any credential it carries (an External Kubernetes cluster's `apiToken` and `serviceAccess`, `serviceToken`, `kubeToken`, `kubeConfig`, `joinCommand`, and any key whose name ends in `token`, `password`, `passwd`, `secret`, `passphrase`, `privateKey`, `kubeconfig` or `serviceAccess`), so no credential reaches state. A cluster imported before this was so keeps what it imported until it is removed from state and imported again, and the resource warns while a credential key remains. Credentials written here by the configuration itself are stored like any other value; a typed block with write-only attributes is the way to supply them.",
 				MarkdownDescription: "Generic cluster configuration, for cluster types without a typed block; kept in state as configured. On import the appliance's configuration is adopted, less any credential it carries (an External Kubernetes cluster's `apiToken` and `serviceAccess`, `serviceToken`, `kubeToken`, `kubeConfig`, `joinCommand`, and any key whose name ends in `token`, `password`, `passwd`, `secret`, `passphrase`, `privateKey`, `kubeconfig` or `serviceAccess`), so no credential reaches state. A cluster imported before this was so keeps what it imported until it is removed from state and imported again, and the resource warns while a credential key remains. Credentials written here by the configuration itself are stored like any other value; a typed block with write-only attributes is the way to supply them.",
 				Validators: []validator.Dynamic{
-					dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm")}...),
+					dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm"), path.MatchRoot("config_external_kubernetes"), path.MatchRoot("config_hks")}...),
+				},
+			},
+			"config_external_kubernetes": schema.SingleNestedAttribute{
+				Attributes: map[string]schema.Attribute{
+					"api_token_wo": schema.StringAttribute{
+						Optional:            true,
+						Sensitive:           true,
+						WriteOnly:           true,
+						Description:         "Bearer token of a service account Morpheus uses to manage the cluster (Morpheus `apiToken`).\nWrite-only: never stored in state; a change is detected through a digest and replaces the\nregistration. At least one of `api_token_wo` and `service_access_wo` is required.",
+						MarkdownDescription: "Bearer token of a service account Morpheus uses to manage the cluster (Morpheus `apiToken`).\nWrite-only: never stored in state; a change is detected through a digest and replaces the\nregistration. At least one of `api_token_wo` and `service_access_wo` is required.",
+						Validators: []validator.String{
+							stringvalidator.AtLeastOneOf(path.Expressions{
+								path.MatchRelative().AtParent().AtName("service_access_wo"),
+							}...),
+						},
+					},
+					"api_url": schema.StringAttribute{
+						Required:            true,
+						Description:         "URL of the Kubernetes API server, for example `https://10.0.0.5:6443` (Morpheus `apiUrl`).",
+						MarkdownDescription: "URL of the Kubernetes API server, for example `https://10.0.0.5:6443` (Morpheus `apiUrl`).",
+						PlanModifiers: []planmodifier.String{
+							stringplanmodifier.RequiresReplace(),
+						},
+					},
+					"service_access_wo": schema.StringAttribute{
+						Optional:            true,
+						Sensitive:           true,
+						WriteOnly:           true,
+						Description:         "Kubeconfig granting Morpheus access to the cluster (Morpheus `serviceAccess`). Write-only: never\nstored in state; a change is detected through a digest and replaces the registration.",
+						MarkdownDescription: "Kubeconfig granting Morpheus access to the cluster (Morpheus `serviceAccess`). Write-only: never\nstored in state; a change is detected through a digest and replaces the registration.",
+					},
+				},
+				CustomType: ConfigExternalKubernetesType{
+					ObjectType: types.ObjectType{
+						AttrTypes: ConfigExternalKubernetesValue{}.AttributeTypes(ctx),
+					},
+				},
+				Optional:            true,
+				Description:         "Credentials of an existing Kubernetes cluster to register with Morpheus as an external Kubernetes\ncluster (type `external-kubernetes-cluster`). Mutually exclusive with `config` and `config_hvm`; use a\nlayout of provision type `external`. Morpheus has no update for these credentials, so a change to any\nof them replaces the registration (the external cluster itself is never touched). Deleting the\nresource unregisters the cluster from Morpheus and leaves it running.",
+				MarkdownDescription: "Credentials of an existing Kubernetes cluster to register with Morpheus as an external Kubernetes\ncluster (type `external-kubernetes-cluster`). Mutually exclusive with `config` and `config_hvm`; use a\nlayout of provision type `external`. Morpheus has no update for these credentials, so a change to any\nof them replaces the registration (the external cluster itself is never touched). Deleting the\nresource unregisters the cluster from Morpheus and leaves it running.",
+				PlanModifiers: []planmodifier.Object{
+					objectplanmodifier.RequiresReplace(),
+				},
+				Validators: []validator.Object{
+					objectvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config"), path.MatchRoot("config_hvm"), path.MatchRoot("config_hks")}...),
+				},
+			},
+			"config_hks": schema.SingleNestedAttribute{
+				Attributes: map[string]schema.Attribute{
+					"cluster_repo_account_id": schema.Int64Attribute{
+						Optional:            true,
+						Description:         "The ID of the Docker registry integration used by the cluster.",
+						MarkdownDescription: "The ID of the Docker registry integration used by the cluster.",
+						Validators: []validator.Int64{
+							int64validator.AtLeast(1),
+						},
+					},
+					"create_user": schema.BoolAttribute{
+						Optional:            true,
+						Description:         "Whether to create a user on the nodes. When omitted, sends createUser as null to Morpheus.",
+						MarkdownDescription: "Whether to create a user on the nodes. When omitted, sends createUser as null to Morpheus.",
+					},
+					"image_server_enabled": schema.BoolAttribute{
+						Optional:            true,
+						Computed:            true,
+						Description:         "Whether the cluster acts as an image server for an air-gapped bootstrap. Only allowed on layouts that support offline installation (the HKS Hybrid layouts). Defaults to false.",
+						MarkdownDescription: "Whether the cluster acts as an image server for an air-gapped bootstrap. Only allowed on layouts that support offline installation (the HKS Hybrid layouts). Defaults to false.",
+						Default:             booldefault.StaticBool(false),
+					},
+					"load_balancer": schema.SingleNestedAttribute{
+						Attributes: map[string]schema.Attribute{
+							"load_balancer_id": schema.Int64Attribute{
+								Optional:            true,
+								Description:         "The ID of an existing Morpheus load balancer to create the Kubernetes API virtual server on. When omitted, Morpheus creates a load balancer of the built-in `type_id` with the cluster.",
+								MarkdownDescription: "The ID of an existing Morpheus load balancer to create the Kubernetes API virtual server on. When omitted, Morpheus creates a load balancer of the built-in `type_id` with the cluster.",
+								Validators: []validator.Int64{
+									int64validator.AtLeast(1),
+								},
+							},
+							"type_id": schema.StringAttribute{
+								Optional:            true,
+								Computed:            true,
+								Description:         "The built-in load balancer type Morpheus creates a load balancer of, with the cluster, when `load_balancer_id` is not set: `-4` (kube-vip, the default, used by the HKS Hybrid HA layouts), `-3` (Azure) or `-2` (Amazon ELB). Not used when `load_balancer_id` is set.",
+								MarkdownDescription: "The built-in load balancer type Morpheus creates a load balancer of, with the cluster, when `load_balancer_id` is not set: `-4` (kube-vip, the default, used by the HKS Hybrid HA layouts), `-3` (Azure) or `-2` (Amazon ELB). Not used when `load_balancer_id` is set.",
+								Validators: []validator.String{
+									stringvalidator.OneOf("-4", "-3", "-2"),
+								},
+								Default: stringdefault.StaticString("-4"),
+							},
+							"vip_address": schema.StringAttribute{
+								Optional:            true,
+								Description:         "The virtual IP address of the Kubernetes API endpoint. Exactly one of `vip_address` and `vip_pool_id` is set: with a pool, Morpheus leases the endpoint's address from it.",
+								MarkdownDescription: "The virtual IP address of the Kubernetes API endpoint. Exactly one of `vip_address` and `vip_pool_id` is set: with a pool, Morpheus leases the endpoint's address from it.",
+								Validators: []validator.String{
+									networkAddressValidator{},
+									stringvalidator.ExactlyOneOf(path.MatchRelative().AtParent().AtName("vip_pool_id")),
+								},
+							},
+							"vip_pool_id": schema.Int64Attribute{
+								Optional:            true,
+								Description:         "The ID of the network pool (not a VM compute resource pool) Morpheus leases the Kubernetes API endpoint's address from. Exactly one of `vip_address` and `vip_pool_id` is set; the leased address is shown by the load balancer in Morpheus.",
+								MarkdownDescription: "The ID of the network pool (not a VM compute resource pool) Morpheus leases the Kubernetes API endpoint's address from. Exactly one of `vip_address` and `vip_pool_id` is set; the leased address is shown by the load balancer in Morpheus.",
+								Validators: []validator.Int64{
+									int64validator.AtLeast(1),
+								},
+							},
+						},
+						CustomType: LoadBalancerType{
+							ObjectType: types.ObjectType{
+								AttrTypes: LoadBalancerValue{}.AttributeTypes(ctx),
+							},
+						},
+						Optional:            true,
+						Description:         "Kubernetes API load balancer. Required when the layout takes a load balancer (the HKS Hybrid HA layouts) and not allowed otherwise. Uses TCP port 6443 with backend port 6443.",
+						MarkdownDescription: "Kubernetes API load balancer. Required when the layout takes a load balancer (the HKS Hybrid HA layouts) and not allowed otherwise. Uses TCP port 6443 with backend port 6443.",
+					},
+					"manual": schema.SingleNestedAttribute{
+						Attributes: map[string]schema.Attribute{
+							"master_hosts": schema.SetAttribute{
+								ElementType:         types.StringType,
+								Required:            true,
+								Description:         "IP addresses of the existing master hosts. The count must match the layout: 1, or 3 for HA layouts.",
+								MarkdownDescription: "IP addresses of the existing master hosts. The count must match the layout: 1, or 3 for HA layouts.",
+								Validators: []validator.Set{
+									setvalidator.SizeAtLeast(1),
+									setvalidator.ValueStringsAre(networkAddressValidator{}),
+								},
+							},
+							"worker_hosts": schema.SetAttribute{
+								ElementType:         types.StringType,
+								Required:            true,
+								Description:         "IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. Workers are removed one at a time. A removal waits while the appliance is still draining or removing that worker, or a worker its history does not name as another, for about 15 minutes in all per worker, and is requested again once the appliance has finished without removing it or, after that time, every 3 minutes; if the cluster's history cannot be read, there is no wait and the removal is requested every 3 minutes. The apply fails after 5 requests for a worker. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.",
+								MarkdownDescription: "IP addresses of the existing worker hosts Terraform manages. At least the layout's worker count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus creates a cluster with that many and does not remove a worker below it. A host added here is added to the cluster in place; a host removed from here is drained and removed from the cluster; a host that disappears from the cluster is re-added. Workers are removed one at a time. A removal waits while the appliance is still draining or removing that worker, or a worker its history does not name as another, for about 15 minutes in all per worker, and is requested again once the appliance has finished without removing it or, after that time, every 3 minutes; if the cluster's history cannot be read, there is no wait and the removal is requested every 3 minutes. The apply fails after 5 requests for a worker. A worker the appliance has that is not listed here is left alone and reported in `worker_hosts_all` unless `remove_unmanaged_nodes` is set.",
+								Validators: []validator.Set{
+									setvalidator.SizeAtLeast(1),
+									setvalidator.ValueStringsAre(networkAddressValidator{}),
+								},
+							},
+							"worker_hosts_all": schema.SetAttribute{
+								ElementType:         types.StringType,
+								Computed:            true,
+								Description:         "Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`: a worker in `worker_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply; a plan shows it with the workers `worker_hosts` removes and adds. A worker added to `worker_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+								MarkdownDescription: "Every worker the appliance reports in the cluster, by IP address, whether or not it is in `worker_hosts`: a worker in `worker_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply; a plan shows it with the workers `worker_hosts` removes and adds. A worker added to `worker_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+								PlanModifiers: []planmodifier.Set{
+									hksWorkerHostsAllPlan(),
+								},
+							},
+						},
+						CustomType: ManualType{
+							ObjectType: types.ObjectType{
+								AttrTypes: ManualValue{}.AttributeTypes(ctx),
+							},
+						},
+						Required:            true,
+						Description:         "Deploy HKS onto existing (pre-provisioned) machines over SSH. Requires a layout with the Manual provision type. SSH access, LVM, software RAID, and the data device are set on server.",
+						MarkdownDescription: "Deploy HKS onto existing (pre-provisioned) machines over SSH. Requires a layout with the Manual provision type. SSH access, LVM, software RAID, and the data device are set on server.",
+					},
+					"pod_cidr": schema.StringAttribute{
+						Optional:            true,
+						Computed:            true,
+						Description:         "The cluster pod CIDR. Defaults to 172.20.0.0/16.",
+						MarkdownDescription: "The cluster pod CIDR. Defaults to 172.20.0.0/16.",
+						Validators: []validator.String{
+							networkAddressValidator{cidr: true},
+						},
+						Default: stringdefault.StaticString("172.20.0.0/16"),
+					},
+					"service_cidr": schema.StringAttribute{
+						Optional:            true,
+						Computed:            true,
+						Description:         "The cluster service CIDR. Defaults to 172.30.0.0/16.",
+						MarkdownDescription: "The cluster service CIDR. Defaults to 172.30.0.0/16.",
+						Validators: []validator.String{
+							networkAddressValidator{cidr: true},
+						},
+						Default: stringdefault.StaticString("172.30.0.0/16"),
+					},
+				},
+				CustomType: ConfigHksType{
+					ObjectType: types.ObjectType{
+						AttrTypes: ConfigHksValue{}.AttributeTypes(ctx),
+					},
+				},
+				Optional:            true,
+				Description:         "Configuration for an HPE Kubernetes Service (HKS) cluster. Set exactly one node source block (currently manual). Node counts, HA mode, and which options apply are read from the layout selected with layout_id. Mutually exclusive with config and config_hvm. Changing manual.worker_hosts adds or removes workers in place; any other change — the masters, the CIDRs, the load balancer, the other settings — destroys and recreates the cluster.",
+				MarkdownDescription: "Configuration for an HPE Kubernetes Service (HKS) cluster. Set exactly one node source block (currently manual). Node counts, HA mode, and which options apply are read from the layout selected with layout_id. Mutually exclusive with config and config_hvm. Changing manual.worker_hosts adds or removes workers in place; any other change — the masters, the CIDRs, the load balancer, the other settings — destroys and recreates the cluster.",
+				PlanModifiers: []planmodifier.Object{
+					hksConfigRequiresReplace(),
+				},
+				Validators: []validator.Object{
+					objectvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config"), path.MatchRoot("config_hvm"), path.MatchRoot("config_external_kubernetes")}...),
 				},
 			},
 			"config_hvm": schema.SingleNestedAttribute{
@@ -180,13 +374,23 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 			},
 			"cpu_placement_mode": schema.StringAttribute{
 				Computed:            true,
-				Description:         "Cluster CPU placement mode",
-				MarkdownDescription: "Cluster CPU placement mode",
+				Description:         "The cluster's CPU placement mode as the appliance reports it. Read only; an update keeps the recorded value.",
+				MarkdownDescription: "The cluster's CPU placement mode as the appliance reports it. Read only; an update keeps the recorded value.",
+				PlanModifiers: []planmodifier.String{
+					stateOnUpdate(),
+				},
 			},
 			"description": schema.StringAttribute{
 				Optional:            true,
 				Description:         "Description of the cluster to be created",
 				MarkdownDescription: "Description of the cluster to be created",
+			},
+			"evacuate_hosts_on_removal": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Whether a host of an HVM 2.0 cluster that still runs virtual machines is evacuated before it is removed. Off by default: such a host is not removed and the apply fails. On, the host is put into maintenance mode, which migrates its virtual machines (powered-off ones included) to the cluster's other hosts, and it is removed once it is empty and Morpheus has recorded it in maintenance, within 30 minutes. Morpheus refuses maintenance mode for a host with a pinned virtual machine, for virtual machines on local storage that are not shut down, or when the other hosts lack the capacity, and it can give up after accepting the request, leaving maintenance mode again; either is reported with Morpheus's message and nothing is removed. A host that is not empty when the wait ends is reported with the state Morpheus shows for it; migrations already made stand. HKS workers are drained by Morpheus's own worker removal and are not affected.",
+				MarkdownDescription: "Whether a host of an HVM 2.0 cluster that still runs virtual machines is evacuated before it is removed. Off by default: such a host is not removed and the apply fails. On, the host is put into maintenance mode, which migrates its virtual machines (powered-off ones included) to the cluster's other hosts, and it is removed once it is empty and Morpheus has recorded it in maintenance, within 30 minutes. Morpheus refuses maintenance mode for a host with a pinned virtual machine, for virtual machines on local storage that are not shut down, or when the other hosts lack the capacity, and it can give up after accepting the request, leaving maintenance mode again; either is reported with Morpheus's message and nothing is removed. A host that is not empty when the wait ends is reported with the state Morpheus shows for it; migrations already made stand. HKS workers are drained by Morpheus's own worker removal and are not affected.",
+				Default:             booldefault.StaticBool(false),
 			},
 			"group_id": schema.Int64Attribute{
 				Required:            true,
@@ -228,6 +432,13 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "Name of the cluster to be created",
 				MarkdownDescription: "Name of the cluster to be created",
 			},
+			"remove_unmanaged_nodes": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Whether a node that joined the cluster outside Terraform, after it was created or imported, is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all` or `server.ssh_hosts_all`, and named by a warning on every plan while it is there. (Import records every node present as configured; this setting is about nodes that join afterwards.) On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`) and HVM 2.0 clusters (`server.ssh_hosts`, listed in `server.ssh_hosts_all`).",
+				MarkdownDescription: "Whether a node that joined the cluster outside Terraform, after it was created or imported, is removed on apply. Off by default: such a node is left in place, listed in `config_hks.manual.worker_hosts_all` or `server.ssh_hosts_all`, and named by a warning on every plan while it is there. (Import records every node present as configured; this setting is about nodes that join afterwards.) On, the configured set is the whole membership, and the node is drained and removed from the cluster on the next apply; an apply that would both add and remove workers is then refused, because a configured host reporting a different address would look like one of each, so add first and remove in a later apply. Applies to the cluster types whose members this resource manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`) and HVM 2.0 clusters (`server.ssh_hosts`, listed in `server.ssh_hosts_all`).",
+				Default:             booldefault.StaticBool(false),
+			},
 			"server": schema.SingleNestedAttribute{
 				Attributes: map[string]schema.Attribute{
 					"data_device": schema.StringAttribute{
@@ -245,10 +456,14 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 						},
 					},
 					"lvm_enabled": schema.BoolAttribute{
-						Optional: true,
+						Optional:            true,
+						Computed:            true,
+						Description:         "Whether to put the cluster hosts' data volume on LVM. Off by default, which is also what the API does when the setting is not sent; an imported cluster records it as off when it is not on. Unset and off are the same setting: a change between them does not replace the cluster.",
+						MarkdownDescription: "Whether to put the cluster hosts' data volume on LVM. Off by default, which is also what the API does when the setting is not sent; an imported cluster records it as off when it is not on. Unset and off are the same setting: a change between them does not replace the cluster.",
 						PlanModifiers: []planmodifier.Bool{
-							boolplanmodifier.RequiresReplace(),
+							lvmEnabledRequiresReplace(),
 						},
+						Default: booldefault.StaticBool(false),
 					},
 					"management_net_interface": schema.StringAttribute{
 						Optional:            true,
@@ -318,6 +533,14 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 						Description:         "ID of the cluster server service plan.",
 						MarkdownDescription: "ID of the cluster server service plan.",
 					},
+					"software_raid_enabled": schema.BoolAttribute{
+						Optional:            true,
+						Description:         "Whether to enable software RAID on the cluster hosts. Used by HKS clusters on Manual layouts.",
+						MarkdownDescription: "Whether to enable software RAID on the cluster hosts. Used by HKS clusters on Manual layouts.",
+						PlanModifiers: []planmodifier.Bool{
+							boolplanmodifier.RequiresReplace(),
+						},
+					},
 					"ssh_hosts": schema.SetNestedAttribute{
 						NestedObject: schema.NestedAttributeObject{
 							Attributes: map[string]schema.Attribute{
@@ -339,10 +562,37 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 							},
 						},
 						Optional:            true,
-						Description:         "Array of Host IPs and Names. This is used in conjunction with sshUsername and sshPassword/sshKeyPair to add existing hosts such as with HPE VM clusters.",
-						MarkdownDescription: "Array of Host IPs and Names. This is used in conjunction with sshUsername and sshPassword/sshKeyPair to add existing hosts such as with HPE VM clusters.",
+						Description:         "The existing hosts to add to the cluster, by IP address and name, reached with `ssh_username` and `ssh_password_wo` or `ssh_key_pair_id`. On an HVM 2.0 cluster (`config_hvm`) this is the set of hypervisors Terraform manages and changes apply in place: a host added here is added to the cluster; a host removed from here is removed from the cluster, the machine kept; a host that disappears from the cluster is re-added; a host still running virtual machines is not removed. A host added to the cluster outside Terraform is left alone and reported in `ssh_hosts_all` unless `remove_unmanaged_nodes` is set. Import records every host of the cluster here, so a configuration that then lists fewer hosts removes the others on its first apply, as any shortening of this list does; reach a no-change plan after import before changing the list. On an SDN-enabled cluster each change is followed through: an added host is waited for until the SDN plugin has registered it with the controller, and a removed host is followed by a quiet period for the plugin to uninstall its dataplane (a removal offboards the host from SDN and reverts its boot configuration). Membership does not change while a plugin operation is in progress or a member is not registered: recover the host with the SDN plugin first. On other cluster types a change replaces the cluster.",
+						MarkdownDescription: "The existing hosts to add to the cluster, by IP address and name, reached with `ssh_username` and `ssh_password_wo` or `ssh_key_pair_id`. On an HVM 2.0 cluster (`config_hvm`) this is the set of hypervisors Terraform manages and changes apply in place: a host added here is added to the cluster; a host removed from here is removed from the cluster, the machine kept; a host that disappears from the cluster is re-added; a host still running virtual machines is not removed. A host added to the cluster outside Terraform is left alone and reported in `ssh_hosts_all` unless `remove_unmanaged_nodes` is set. Import records every host of the cluster here, so a configuration that then lists fewer hosts removes the others on its first apply, as any shortening of this list does; reach a no-change plan after import before changing the list. On an SDN-enabled cluster each change is followed through: an added host is waited for until the SDN plugin has registered it with the controller, and a removed host is followed by a quiet period for the plugin to uninstall its dataplane (a removal offboards the host from SDN and reverts its boot configuration). Membership does not change while a plugin operation is in progress or a member is not registered: recover the host with the SDN plugin first. On other cluster types a change replaces the cluster.",
 						PlanModifiers: []planmodifier.Set{
-							setplanmodifier.RequiresReplace(),
+							hvmHostsRequiresReplace(),
+						},
+					},
+					"ssh_hosts_all": schema.SetNestedAttribute{
+						NestedObject: schema.NestedAttributeObject{
+							Attributes: map[string]schema.Attribute{
+								"ip": schema.StringAttribute{
+									Computed:            true,
+									Description:         "Host IP",
+									MarkdownDescription: "Host IP",
+								},
+								"name": schema.StringAttribute{
+									Computed:            true,
+									Description:         "Host Name",
+									MarkdownDescription: "Host Name",
+								},
+							},
+							CustomType: SshHostsAllType{
+								ObjectType: types.ObjectType{
+									AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+								},
+							},
+						},
+						Computed:            true,
+						Description:         "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`: a host in `ssh_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply, and shown in a plan with the hosts `ssh_hosts` removes, adds and renames; unset for other cluster types. A host added to `ssh_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+						MarkdownDescription: "Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it is in `ssh_hosts`: a host in `ssh_hosts` under its configured address, any other under the address the appliance reports for it. Read from the appliance on every refresh and after every apply, and shown in a plan with the hosts `ssh_hosts` removes, adds and renames; unset for other cluster types. A host added to `ssh_hosts` under an address other than the one it is already listed under here appears twice in that plan, under each address, and once after the next refresh.",
+						PlanModifiers: []planmodifier.Set{
+							hvmHostsAllPlan(),
 						},
 					},
 					"ssh_key_pair_id": schema.Int64Attribute{
@@ -503,7 +753,7 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "Configuration options for the cluster's workers.",
 				MarkdownDescription: "Configuration options for the cluster's workers.",
 				PlanModifiers: []planmodifier.Object{
-					objectplanmodifier.RequiresReplace(),
+					serverRequiresReplace(),
 				},
 			},
 			"service_url": schema.StringAttribute{
@@ -540,24 +790,2196 @@ func ClusterResourceSchema(ctx context.Context) schema.Schema {
 }
 
 type ClusterModel struct {
-	CloudId           types.Int64    `tfsdk:"cloud_id"`
-	ClusterTypeCode   types.String   `tfsdk:"cluster_type_code"`
-	Config            types.Dynamic  `tfsdk:"config"`
-	ConfigHvm         ConfigHvmValue `tfsdk:"config_hvm"`
-	CpuPlacementMode  types.String   `tfsdk:"cpu_placement_mode"`
-	Description       types.String   `tfsdk:"description"`
-	GroupId           types.Int64    `tfsdk:"group_id"`
-	HostProfileId     types.Int64    `tfsdk:"host_profile_id"`
-	Id                types.Int64    `tfsdk:"id"`
-	Labels            types.Set      `tfsdk:"labels"`
-	LayoutId          types.Int64    `tfsdk:"layout_id"`
-	Name              types.String   `tfsdk:"name"`
-	Server            ServerValue    `tfsdk:"server"`
-	ServiceUrl        types.String   `tfsdk:"service_url"`
-	Timeouts          timeouts.Value `tfsdk:"timeouts"`
-	Uuid              types.String   `tfsdk:"uuid"`
-	WorkflowId        types.Int64    `tfsdk:"workflow_id"`
-	WriteOnlyRevision types.Int64    `tfsdk:"write_only_revision"`
+	CloudId                  types.Int64                   `tfsdk:"cloud_id"`
+	ClusterTypeCode          types.String                  `tfsdk:"cluster_type_code"`
+	Config                   types.Dynamic                 `tfsdk:"config"`
+	ConfigExternalKubernetes ConfigExternalKubernetesValue `tfsdk:"config_external_kubernetes"`
+	ConfigHks                ConfigHksValue                `tfsdk:"config_hks"`
+	ConfigHvm                ConfigHvmValue                `tfsdk:"config_hvm"`
+	CpuPlacementMode         types.String                  `tfsdk:"cpu_placement_mode"`
+	Description              types.String                  `tfsdk:"description"`
+	EvacuateHostsOnRemoval   types.Bool                    `tfsdk:"evacuate_hosts_on_removal"`
+	GroupId                  types.Int64                   `tfsdk:"group_id"`
+	HostProfileId            types.Int64                   `tfsdk:"host_profile_id"`
+	Id                       types.Int64                   `tfsdk:"id"`
+	Labels                   types.Set                     `tfsdk:"labels"`
+	LayoutId                 types.Int64                   `tfsdk:"layout_id"`
+	Name                     types.String                  `tfsdk:"name"`
+	RemoveUnmanagedNodes     types.Bool                    `tfsdk:"remove_unmanaged_nodes"`
+	Server                   ServerValue                   `tfsdk:"server"`
+	ServiceUrl               types.String                  `tfsdk:"service_url"`
+	Timeouts                 timeouts.Value                `tfsdk:"timeouts"`
+	Uuid                     types.String                  `tfsdk:"uuid"`
+	WorkflowId               types.Int64                   `tfsdk:"workflow_id"`
+	WriteOnlyRevision        types.Int64                   `tfsdk:"write_only_revision"`
+}
+
+var _ basetypes.ObjectTypable = ConfigExternalKubernetesType{}
+
+type ConfigExternalKubernetesType struct {
+	basetypes.ObjectType
+}
+
+func (t ConfigExternalKubernetesType) Equal(o attr.Type) bool {
+	other, ok := o.(ConfigExternalKubernetesType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t ConfigExternalKubernetesType) String() string {
+	return "ConfigExternalKubernetesType"
+}
+
+func (t ConfigExternalKubernetesType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewConfigExternalKubernetesValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewConfigExternalKubernetesValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	apiTokenWoAttribute, ok := attributes["api_token_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_token_wo is missing from object`)
+
+		return nil, diags
+	}
+
+	apiTokenWoVal, ok := apiTokenWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_token_wo expected to be basetypes.StringValue, was: %T`, apiTokenWoAttribute))
+	}
+
+	apiUrlAttribute, ok := attributes["api_url"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_url is missing from object`)
+
+		return nil, diags
+	}
+
+	apiUrlVal, ok := apiUrlAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_url expected to be basetypes.StringValue, was: %T`, apiUrlAttribute))
+	}
+
+	serviceAccessWoAttribute, ok := attributes["service_access_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`service_access_wo is missing from object`)
+
+		return nil, diags
+	}
+
+	serviceAccessWoVal, ok := serviceAccessWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`service_access_wo expected to be basetypes.StringValue, was: %T`, serviceAccessWoAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return ConfigExternalKubernetesValue{
+		ApiTokenWo:      apiTokenWoVal,
+		ApiUrl:          apiUrlVal,
+		ServiceAccessWo: serviceAccessWoVal,
+		state:           attr.ValueStateKnown,
+	}, diags
+}
+
+func NewConfigExternalKubernetesValueNull() ConfigExternalKubernetesValue {
+	return ConfigExternalKubernetesValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewConfigExternalKubernetesValueUnknown() ConfigExternalKubernetesValue {
+	return ConfigExternalKubernetesValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewConfigExternalKubernetesValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (ConfigExternalKubernetesValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing ConfigExternalKubernetesValue Attribute Value",
+				"While creating a ConfigExternalKubernetesValue value, a missing attribute value was detected. "+
+					"A ConfigExternalKubernetesValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ConfigExternalKubernetesValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid ConfigExternalKubernetesValue Attribute Type",
+				"While creating a ConfigExternalKubernetesValue value, an invalid attribute value was detected. "+
+					"A ConfigExternalKubernetesValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ConfigExternalKubernetesValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("ConfigExternalKubernetesValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra ConfigExternalKubernetesValue Attribute Value",
+				"While creating a ConfigExternalKubernetesValue value, an extra attribute value was detected. "+
+					"A ConfigExternalKubernetesValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra ConfigExternalKubernetesValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	apiTokenWoAttribute, ok := attributes["api_token_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_token_wo is missing from object`)
+
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	apiTokenWoVal, ok := apiTokenWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_token_wo expected to be basetypes.StringValue, was: %T`, apiTokenWoAttribute))
+	}
+
+	apiUrlAttribute, ok := attributes["api_url"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`api_url is missing from object`)
+
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	apiUrlVal, ok := apiUrlAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`api_url expected to be basetypes.StringValue, was: %T`, apiUrlAttribute))
+	}
+
+	serviceAccessWoAttribute, ok := attributes["service_access_wo"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`service_access_wo is missing from object`)
+
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	serviceAccessWoVal, ok := serviceAccessWoAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`service_access_wo expected to be basetypes.StringValue, was: %T`, serviceAccessWoAttribute))
+	}
+
+	if diags.HasError() {
+		return NewConfigExternalKubernetesValueUnknown(), diags
+	}
+
+	return ConfigExternalKubernetesValue{
+		ApiTokenWo:      apiTokenWoVal,
+		ApiUrl:          apiUrlVal,
+		ServiceAccessWo: serviceAccessWoVal,
+		state:           attr.ValueStateKnown,
+	}, diags
+}
+
+func NewConfigExternalKubernetesValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) ConfigExternalKubernetesValue {
+	object, diags := NewConfigExternalKubernetesValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewConfigExternalKubernetesValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t ConfigExternalKubernetesType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewConfigExternalKubernetesValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewConfigExternalKubernetesValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewConfigExternalKubernetesValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewConfigExternalKubernetesValueMust(ConfigExternalKubernetesValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t ConfigExternalKubernetesType) ValueType(ctx context.Context) attr.Value {
+	return ConfigExternalKubernetesValue{}
+}
+
+var _ basetypes.ObjectValuable = ConfigExternalKubernetesValue{}
+
+type ConfigExternalKubernetesValue struct {
+	ApiTokenWo      basetypes.StringValue `tfsdk:"api_token_wo"`
+	ApiUrl          basetypes.StringValue `tfsdk:"api_url"`
+	ServiceAccessWo basetypes.StringValue `tfsdk:"service_access_wo"`
+	state           attr.ValueState
+}
+
+func (v ConfigExternalKubernetesValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 3)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["api_token_wo"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["api_url"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["service_access_wo"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 3)
+
+		val, err = v.ApiTokenWo.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["api_token_wo"] = val
+
+		val, err = v.ApiUrl.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["api_url"] = val
+
+		val, err = v.ServiceAccessWo.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["service_access_wo"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v ConfigExternalKubernetesValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v ConfigExternalKubernetesValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v ConfigExternalKubernetesValue) String() string {
+	return "ConfigExternalKubernetesValue"
+}
+
+func (v ConfigExternalKubernetesValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributeTypes := map[string]attr.Type{
+		"api_token_wo":      basetypes.StringType{},
+		"api_url":           basetypes.StringType{},
+		"service_access_wo": basetypes.StringType{},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"api_token_wo":      v.ApiTokenWo,
+			"api_url":           v.ApiUrl,
+			"service_access_wo": v.ServiceAccessWo,
+		})
+
+	return objVal, diags
+}
+
+func (v ConfigExternalKubernetesValue) Equal(o attr.Value) bool {
+	other, ok := o.(ConfigExternalKubernetesValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.ApiTokenWo.Equal(other.ApiTokenWo) {
+		return false
+	}
+
+	if !v.ApiUrl.Equal(other.ApiUrl) {
+		return false
+	}
+
+	if !v.ServiceAccessWo.Equal(other.ServiceAccessWo) {
+		return false
+	}
+
+	return true
+}
+
+func (v ConfigExternalKubernetesValue) Type(ctx context.Context) attr.Type {
+	return ConfigExternalKubernetesType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v ConfigExternalKubernetesValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"api_token_wo":      basetypes.StringType{},
+		"api_url":           basetypes.StringType{},
+		"service_access_wo": basetypes.StringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = ConfigHksType{}
+
+type ConfigHksType struct {
+	basetypes.ObjectType
+}
+
+func (t ConfigHksType) Equal(o attr.Type) bool {
+	other, ok := o.(ConfigHksType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t ConfigHksType) String() string {
+	return "ConfigHksType"
+}
+
+func (t ConfigHksType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewConfigHksValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewConfigHksValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	clusterRepoAccountIdAttribute, ok := attributes["cluster_repo_account_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`cluster_repo_account_id is missing from object`)
+
+		return nil, diags
+	}
+
+	clusterRepoAccountIdVal, ok := clusterRepoAccountIdAttribute.(basetypes.Int64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`cluster_repo_account_id expected to be basetypes.Int64Value, was: %T`, clusterRepoAccountIdAttribute))
+	}
+
+	createUserAttribute, ok := attributes["create_user"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`create_user is missing from object`)
+
+		return nil, diags
+	}
+
+	createUserVal, ok := createUserAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`create_user expected to be basetypes.BoolValue, was: %T`, createUserAttribute))
+	}
+
+	imageServerEnabledAttribute, ok := attributes["image_server_enabled"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`image_server_enabled is missing from object`)
+
+		return nil, diags
+	}
+
+	imageServerEnabledVal, ok := imageServerEnabledAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`image_server_enabled expected to be basetypes.BoolValue, was: %T`, imageServerEnabledAttribute))
+	}
+
+	loadBalancerAttribute, ok := attributes["load_balancer"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`load_balancer is missing from object`)
+
+		return nil, diags
+	}
+
+	loadBalancerVal, ok := loadBalancerAttribute.(basetypes.ObjectValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`load_balancer expected to be basetypes.ObjectValue, was: %T`, loadBalancerAttribute))
+	}
+
+	manualAttribute, ok := attributes["manual"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`manual is missing from object`)
+
+		return nil, diags
+	}
+
+	manualVal, ok := manualAttribute.(basetypes.ObjectValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`manual expected to be basetypes.ObjectValue, was: %T`, manualAttribute))
+	}
+
+	podCidrAttribute, ok := attributes["pod_cidr"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`pod_cidr is missing from object`)
+
+		return nil, diags
+	}
+
+	podCidrVal, ok := podCidrAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`pod_cidr expected to be basetypes.StringValue, was: %T`, podCidrAttribute))
+	}
+
+	serviceCidrAttribute, ok := attributes["service_cidr"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`service_cidr is missing from object`)
+
+		return nil, diags
+	}
+
+	serviceCidrVal, ok := serviceCidrAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`service_cidr expected to be basetypes.StringValue, was: %T`, serviceCidrAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return ConfigHksValue{
+		ClusterRepoAccountId: clusterRepoAccountIdVal,
+		CreateUser:           createUserVal,
+		ImageServerEnabled:   imageServerEnabledVal,
+		LoadBalancer:         loadBalancerVal,
+		Manual:               manualVal,
+		PodCidr:              podCidrVal,
+		ServiceCidr:          serviceCidrVal,
+		state:                attr.ValueStateKnown,
+	}, diags
+}
+
+func NewConfigHksValueNull() ConfigHksValue {
+	return ConfigHksValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewConfigHksValueUnknown() ConfigHksValue {
+	return ConfigHksValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewConfigHksValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (ConfigHksValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing ConfigHksValue Attribute Value",
+				"While creating a ConfigHksValue value, a missing attribute value was detected. "+
+					"A ConfigHksValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ConfigHksValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid ConfigHksValue Attribute Type",
+				"While creating a ConfigHksValue value, an invalid attribute value was detected. "+
+					"A ConfigHksValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ConfigHksValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("ConfigHksValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra ConfigHksValue Attribute Value",
+				"While creating a ConfigHksValue value, an extra attribute value was detected. "+
+					"A ConfigHksValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra ConfigHksValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	clusterRepoAccountIdAttribute, ok := attributes["cluster_repo_account_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`cluster_repo_account_id is missing from object`)
+
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	clusterRepoAccountIdVal, ok := clusterRepoAccountIdAttribute.(basetypes.Int64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`cluster_repo_account_id expected to be basetypes.Int64Value, was: %T`, clusterRepoAccountIdAttribute))
+	}
+
+	createUserAttribute, ok := attributes["create_user"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`create_user is missing from object`)
+
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	createUserVal, ok := createUserAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`create_user expected to be basetypes.BoolValue, was: %T`, createUserAttribute))
+	}
+
+	imageServerEnabledAttribute, ok := attributes["image_server_enabled"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`image_server_enabled is missing from object`)
+
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	imageServerEnabledVal, ok := imageServerEnabledAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`image_server_enabled expected to be basetypes.BoolValue, was: %T`, imageServerEnabledAttribute))
+	}
+
+	loadBalancerAttribute, ok := attributes["load_balancer"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`load_balancer is missing from object`)
+
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	loadBalancerVal, ok := loadBalancerAttribute.(basetypes.ObjectValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`load_balancer expected to be basetypes.ObjectValue, was: %T`, loadBalancerAttribute))
+	}
+
+	manualAttribute, ok := attributes["manual"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`manual is missing from object`)
+
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	manualVal, ok := manualAttribute.(basetypes.ObjectValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`manual expected to be basetypes.ObjectValue, was: %T`, manualAttribute))
+	}
+
+	podCidrAttribute, ok := attributes["pod_cidr"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`pod_cidr is missing from object`)
+
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	podCidrVal, ok := podCidrAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`pod_cidr expected to be basetypes.StringValue, was: %T`, podCidrAttribute))
+	}
+
+	serviceCidrAttribute, ok := attributes["service_cidr"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`service_cidr is missing from object`)
+
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	serviceCidrVal, ok := serviceCidrAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`service_cidr expected to be basetypes.StringValue, was: %T`, serviceCidrAttribute))
+	}
+
+	if diags.HasError() {
+		return NewConfigHksValueUnknown(), diags
+	}
+
+	return ConfigHksValue{
+		ClusterRepoAccountId: clusterRepoAccountIdVal,
+		CreateUser:           createUserVal,
+		ImageServerEnabled:   imageServerEnabledVal,
+		LoadBalancer:         loadBalancerVal,
+		Manual:               manualVal,
+		PodCidr:              podCidrVal,
+		ServiceCidr:          serviceCidrVal,
+		state:                attr.ValueStateKnown,
+	}, diags
+}
+
+func NewConfigHksValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) ConfigHksValue {
+	object, diags := NewConfigHksValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewConfigHksValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t ConfigHksType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewConfigHksValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewConfigHksValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewConfigHksValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewConfigHksValueMust(ConfigHksValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t ConfigHksType) ValueType(ctx context.Context) attr.Value {
+	return ConfigHksValue{}
+}
+
+var _ basetypes.ObjectValuable = ConfigHksValue{}
+
+type ConfigHksValue struct {
+	ClusterRepoAccountId basetypes.Int64Value  `tfsdk:"cluster_repo_account_id"`
+	CreateUser           basetypes.BoolValue   `tfsdk:"create_user"`
+	ImageServerEnabled   basetypes.BoolValue   `tfsdk:"image_server_enabled"`
+	LoadBalancer         basetypes.ObjectValue `tfsdk:"load_balancer"`
+	Manual               basetypes.ObjectValue `tfsdk:"manual"`
+	PodCidr              basetypes.StringValue `tfsdk:"pod_cidr"`
+	ServiceCidr          basetypes.StringValue `tfsdk:"service_cidr"`
+	state                attr.ValueState
+}
+
+func (v ConfigHksValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 7)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["cluster_repo_account_id"] = basetypes.Int64Type{}.TerraformType(ctx)
+	attrTypes["create_user"] = basetypes.BoolType{}.TerraformType(ctx)
+	attrTypes["image_server_enabled"] = basetypes.BoolType{}.TerraformType(ctx)
+	attrTypes["load_balancer"] = basetypes.ObjectType{
+		AttrTypes: LoadBalancerValue{}.AttributeTypes(ctx),
+	}.TerraformType(ctx)
+	attrTypes["manual"] = basetypes.ObjectType{
+		AttrTypes: ManualValue{}.AttributeTypes(ctx),
+	}.TerraformType(ctx)
+	attrTypes["pod_cidr"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["service_cidr"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 7)
+
+		val, err = v.ClusterRepoAccountId.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["cluster_repo_account_id"] = val
+
+		val, err = v.CreateUser.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["create_user"] = val
+
+		val, err = v.ImageServerEnabled.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["image_server_enabled"] = val
+
+		val, err = v.LoadBalancer.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["load_balancer"] = val
+
+		val, err = v.Manual.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["manual"] = val
+
+		val, err = v.PodCidr.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["pod_cidr"] = val
+
+		val, err = v.ServiceCidr.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["service_cidr"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v ConfigHksValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v ConfigHksValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v ConfigHksValue) String() string {
+	return "ConfigHksValue"
+}
+
+func (v ConfigHksValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	var loadBalancerVal basetypes.ObjectValue
+
+	if v.LoadBalancer.IsNull() {
+		loadBalancerVal = types.ObjectNull(
+			LoadBalancerValue{}.AttributeTypes(ctx),
+		)
+	}
+
+	if v.LoadBalancer.IsUnknown() {
+		loadBalancerVal = types.ObjectUnknown(
+			LoadBalancerValue{}.AttributeTypes(ctx),
+		)
+	}
+
+	if !v.LoadBalancer.IsNull() && !v.LoadBalancer.IsUnknown() {
+		loadBalancerVal = types.ObjectValueMust(
+			LoadBalancerValue{}.AttributeTypes(ctx),
+			v.LoadBalancer.Attributes(),
+		)
+	}
+
+	var manualVal basetypes.ObjectValue
+
+	if v.Manual.IsNull() {
+		manualVal = types.ObjectNull(
+			ManualValue{}.AttributeTypes(ctx),
+		)
+	}
+
+	if v.Manual.IsUnknown() {
+		manualVal = types.ObjectUnknown(
+			ManualValue{}.AttributeTypes(ctx),
+		)
+	}
+
+	if !v.Manual.IsNull() && !v.Manual.IsUnknown() {
+		manualVal = types.ObjectValueMust(
+			ManualValue{}.AttributeTypes(ctx),
+			v.Manual.Attributes(),
+		)
+	}
+
+	attributeTypes := map[string]attr.Type{
+		"cluster_repo_account_id": basetypes.Int64Type{},
+		"create_user":             basetypes.BoolType{},
+		"image_server_enabled":    basetypes.BoolType{},
+		"load_balancer": basetypes.ObjectType{
+			AttrTypes: LoadBalancerValue{}.AttributeTypes(ctx),
+		},
+		"manual": basetypes.ObjectType{
+			AttrTypes: ManualValue{}.AttributeTypes(ctx),
+		},
+		"pod_cidr":     basetypes.StringType{},
+		"service_cidr": basetypes.StringType{},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"cluster_repo_account_id": v.ClusterRepoAccountId,
+			"create_user":             v.CreateUser,
+			"image_server_enabled":    v.ImageServerEnabled,
+			"load_balancer":           loadBalancerVal,
+			"manual":                  manualVal,
+			"pod_cidr":                v.PodCidr,
+			"service_cidr":            v.ServiceCidr,
+		})
+
+	return objVal, diags
+}
+
+func (v ConfigHksValue) Equal(o attr.Value) bool {
+	other, ok := o.(ConfigHksValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.ClusterRepoAccountId.Equal(other.ClusterRepoAccountId) {
+		return false
+	}
+
+	if !v.CreateUser.Equal(other.CreateUser) {
+		return false
+	}
+
+	if !v.ImageServerEnabled.Equal(other.ImageServerEnabled) {
+		return false
+	}
+
+	if !v.LoadBalancer.Equal(other.LoadBalancer) {
+		return false
+	}
+
+	if !v.Manual.Equal(other.Manual) {
+		return false
+	}
+
+	if !v.PodCidr.Equal(other.PodCidr) {
+		return false
+	}
+
+	if !v.ServiceCidr.Equal(other.ServiceCidr) {
+		return false
+	}
+
+	return true
+}
+
+func (v ConfigHksValue) Type(ctx context.Context) attr.Type {
+	return ConfigHksType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v ConfigHksValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"cluster_repo_account_id": basetypes.Int64Type{},
+		"create_user":             basetypes.BoolType{},
+		"image_server_enabled":    basetypes.BoolType{},
+		"load_balancer": basetypes.ObjectType{
+			AttrTypes: LoadBalancerValue{}.AttributeTypes(ctx),
+		},
+		"manual": basetypes.ObjectType{
+			AttrTypes: ManualValue{}.AttributeTypes(ctx),
+		},
+		"pod_cidr":     basetypes.StringType{},
+		"service_cidr": basetypes.StringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = LoadBalancerType{}
+
+type LoadBalancerType struct {
+	basetypes.ObjectType
+}
+
+func (t LoadBalancerType) Equal(o attr.Type) bool {
+	other, ok := o.(LoadBalancerType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t LoadBalancerType) String() string {
+	return "LoadBalancerType"
+}
+
+func (t LoadBalancerType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewLoadBalancerValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewLoadBalancerValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	loadBalancerIdAttribute, ok := attributes["load_balancer_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`load_balancer_id is missing from object`)
+
+		return nil, diags
+	}
+
+	loadBalancerIdVal, ok := loadBalancerIdAttribute.(basetypes.Int64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`load_balancer_id expected to be basetypes.Int64Value, was: %T`, loadBalancerIdAttribute))
+	}
+
+	typeIdAttribute, ok := attributes["type_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`type_id is missing from object`)
+
+		return nil, diags
+	}
+
+	typeIdVal, ok := typeIdAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`type_id expected to be basetypes.StringValue, was: %T`, typeIdAttribute))
+	}
+
+	vipAddressAttribute, ok := attributes["vip_address"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`vip_address is missing from object`)
+
+		return nil, diags
+	}
+
+	vipAddressVal, ok := vipAddressAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`vip_address expected to be basetypes.StringValue, was: %T`, vipAddressAttribute))
+	}
+
+	vipPoolIdAttribute, ok := attributes["vip_pool_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`vip_pool_id is missing from object`)
+
+		return nil, diags
+	}
+
+	vipPoolIdVal, ok := vipPoolIdAttribute.(basetypes.Int64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`vip_pool_id expected to be basetypes.Int64Value, was: %T`, vipPoolIdAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return LoadBalancerValue{
+		LoadBalancerId: loadBalancerIdVal,
+		TypeId:         typeIdVal,
+		VipAddress:     vipAddressVal,
+		VipPoolId:      vipPoolIdVal,
+		state:          attr.ValueStateKnown,
+	}, diags
+}
+
+func NewLoadBalancerValueNull() LoadBalancerValue {
+	return LoadBalancerValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewLoadBalancerValueUnknown() LoadBalancerValue {
+	return LoadBalancerValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewLoadBalancerValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (LoadBalancerValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing LoadBalancerValue Attribute Value",
+				"While creating a LoadBalancerValue value, a missing attribute value was detected. "+
+					"A LoadBalancerValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("LoadBalancerValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid LoadBalancerValue Attribute Type",
+				"While creating a LoadBalancerValue value, an invalid attribute value was detected. "+
+					"A LoadBalancerValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("LoadBalancerValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("LoadBalancerValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra LoadBalancerValue Attribute Value",
+				"While creating a LoadBalancerValue value, an extra attribute value was detected. "+
+					"A LoadBalancerValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra LoadBalancerValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewLoadBalancerValueUnknown(), diags
+	}
+
+	loadBalancerIdAttribute, ok := attributes["load_balancer_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`load_balancer_id is missing from object`)
+
+		return NewLoadBalancerValueUnknown(), diags
+	}
+
+	loadBalancerIdVal, ok := loadBalancerIdAttribute.(basetypes.Int64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`load_balancer_id expected to be basetypes.Int64Value, was: %T`, loadBalancerIdAttribute))
+	}
+
+	typeIdAttribute, ok := attributes["type_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`type_id is missing from object`)
+
+		return NewLoadBalancerValueUnknown(), diags
+	}
+
+	typeIdVal, ok := typeIdAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`type_id expected to be basetypes.StringValue, was: %T`, typeIdAttribute))
+	}
+
+	vipAddressAttribute, ok := attributes["vip_address"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`vip_address is missing from object`)
+
+		return NewLoadBalancerValueUnknown(), diags
+	}
+
+	vipAddressVal, ok := vipAddressAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`vip_address expected to be basetypes.StringValue, was: %T`, vipAddressAttribute))
+	}
+
+	vipPoolIdAttribute, ok := attributes["vip_pool_id"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`vip_pool_id is missing from object`)
+
+		return NewLoadBalancerValueUnknown(), diags
+	}
+
+	vipPoolIdVal, ok := vipPoolIdAttribute.(basetypes.Int64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`vip_pool_id expected to be basetypes.Int64Value, was: %T`, vipPoolIdAttribute))
+	}
+
+	if diags.HasError() {
+		return NewLoadBalancerValueUnknown(), diags
+	}
+
+	return LoadBalancerValue{
+		LoadBalancerId: loadBalancerIdVal,
+		TypeId:         typeIdVal,
+		VipAddress:     vipAddressVal,
+		VipPoolId:      vipPoolIdVal,
+		state:          attr.ValueStateKnown,
+	}, diags
+}
+
+func NewLoadBalancerValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) LoadBalancerValue {
+	object, diags := NewLoadBalancerValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewLoadBalancerValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t LoadBalancerType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewLoadBalancerValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewLoadBalancerValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewLoadBalancerValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewLoadBalancerValueMust(LoadBalancerValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t LoadBalancerType) ValueType(ctx context.Context) attr.Value {
+	return LoadBalancerValue{}
+}
+
+var _ basetypes.ObjectValuable = LoadBalancerValue{}
+
+type LoadBalancerValue struct {
+	LoadBalancerId basetypes.Int64Value  `tfsdk:"load_balancer_id"`
+	TypeId         basetypes.StringValue `tfsdk:"type_id"`
+	VipAddress     basetypes.StringValue `tfsdk:"vip_address"`
+	VipPoolId      basetypes.Int64Value  `tfsdk:"vip_pool_id"`
+	state          attr.ValueState
+}
+
+func (v LoadBalancerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 4)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["load_balancer_id"] = basetypes.Int64Type{}.TerraformType(ctx)
+	attrTypes["type_id"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["vip_address"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["vip_pool_id"] = basetypes.Int64Type{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 4)
+
+		val, err = v.LoadBalancerId.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["load_balancer_id"] = val
+
+		val, err = v.TypeId.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["type_id"] = val
+
+		val, err = v.VipAddress.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["vip_address"] = val
+
+		val, err = v.VipPoolId.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["vip_pool_id"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v LoadBalancerValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v LoadBalancerValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v LoadBalancerValue) String() string {
+	return "LoadBalancerValue"
+}
+
+func (v LoadBalancerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributeTypes := map[string]attr.Type{
+		"load_balancer_id": basetypes.Int64Type{},
+		"type_id":          basetypes.StringType{},
+		"vip_address":      basetypes.StringType{},
+		"vip_pool_id":      basetypes.Int64Type{},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"load_balancer_id": v.LoadBalancerId,
+			"type_id":          v.TypeId,
+			"vip_address":      v.VipAddress,
+			"vip_pool_id":      v.VipPoolId,
+		})
+
+	return objVal, diags
+}
+
+func (v LoadBalancerValue) Equal(o attr.Value) bool {
+	other, ok := o.(LoadBalancerValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.LoadBalancerId.Equal(other.LoadBalancerId) {
+		return false
+	}
+
+	if !v.TypeId.Equal(other.TypeId) {
+		return false
+	}
+
+	if !v.VipAddress.Equal(other.VipAddress) {
+		return false
+	}
+
+	if !v.VipPoolId.Equal(other.VipPoolId) {
+		return false
+	}
+
+	return true
+}
+
+func (v LoadBalancerValue) Type(ctx context.Context) attr.Type {
+	return LoadBalancerType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v LoadBalancerValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"load_balancer_id": basetypes.Int64Type{},
+		"type_id":          basetypes.StringType{},
+		"vip_address":      basetypes.StringType{},
+		"vip_pool_id":      basetypes.Int64Type{},
+	}
+}
+
+var _ basetypes.ObjectTypable = ManualType{}
+
+type ManualType struct {
+	basetypes.ObjectType
+}
+
+func (t ManualType) Equal(o attr.Type) bool {
+	other, ok := o.(ManualType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t ManualType) String() string {
+	return "ManualType"
+}
+
+func (t ManualType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewManualValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewManualValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	masterHostsAttribute, ok := attributes["master_hosts"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`master_hosts is missing from object`)
+
+		return nil, diags
+	}
+
+	masterHostsVal, ok := masterHostsAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`master_hosts expected to be basetypes.SetValue, was: %T`, masterHostsAttribute))
+	}
+
+	workerHostsAttribute, ok := attributes["worker_hosts"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`worker_hosts is missing from object`)
+
+		return nil, diags
+	}
+
+	workerHostsVal, ok := workerHostsAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`worker_hosts expected to be basetypes.SetValue, was: %T`, workerHostsAttribute))
+	}
+
+	workerHostsAllAttribute, ok := attributes["worker_hosts_all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`worker_hosts_all is missing from object`)
+
+		return nil, diags
+	}
+
+	workerHostsAllVal, ok := workerHostsAllAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`worker_hosts_all expected to be basetypes.SetValue, was: %T`, workerHostsAllAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return ManualValue{
+		MasterHosts:    masterHostsVal,
+		WorkerHosts:    workerHostsVal,
+		WorkerHostsAll: workerHostsAllVal,
+		state:          attr.ValueStateKnown,
+	}, diags
+}
+
+func NewManualValueNull() ManualValue {
+	return ManualValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewManualValueUnknown() ManualValue {
+	return ManualValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewManualValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (ManualValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing ManualValue Attribute Value",
+				"While creating a ManualValue value, a missing attribute value was detected. "+
+					"A ManualValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ManualValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid ManualValue Attribute Type",
+				"While creating a ManualValue value, an invalid attribute value was detected. "+
+					"A ManualValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("ManualValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("ManualValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra ManualValue Attribute Value",
+				"While creating a ManualValue value, an extra attribute value was detected. "+
+					"A ManualValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra ManualValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewManualValueUnknown(), diags
+	}
+
+	masterHostsAttribute, ok := attributes["master_hosts"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`master_hosts is missing from object`)
+
+		return NewManualValueUnknown(), diags
+	}
+
+	masterHostsVal, ok := masterHostsAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`master_hosts expected to be basetypes.SetValue, was: %T`, masterHostsAttribute))
+	}
+
+	workerHostsAttribute, ok := attributes["worker_hosts"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`worker_hosts is missing from object`)
+
+		return NewManualValueUnknown(), diags
+	}
+
+	workerHostsVal, ok := workerHostsAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`worker_hosts expected to be basetypes.SetValue, was: %T`, workerHostsAttribute))
+	}
+
+	workerHostsAllAttribute, ok := attributes["worker_hosts_all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`worker_hosts_all is missing from object`)
+
+		return NewManualValueUnknown(), diags
+	}
+
+	workerHostsAllVal, ok := workerHostsAllAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`worker_hosts_all expected to be basetypes.SetValue, was: %T`, workerHostsAllAttribute))
+	}
+
+	if diags.HasError() {
+		return NewManualValueUnknown(), diags
+	}
+
+	return ManualValue{
+		MasterHosts:    masterHostsVal,
+		WorkerHosts:    workerHostsVal,
+		WorkerHostsAll: workerHostsAllVal,
+		state:          attr.ValueStateKnown,
+	}, diags
+}
+
+func NewManualValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) ManualValue {
+	object, diags := NewManualValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewManualValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t ManualType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewManualValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewManualValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewManualValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewManualValueMust(ManualValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t ManualType) ValueType(ctx context.Context) attr.Value {
+	return ManualValue{}
+}
+
+var _ basetypes.ObjectValuable = ManualValue{}
+
+type ManualValue struct {
+	MasterHosts    basetypes.SetValue `tfsdk:"master_hosts"`
+	WorkerHosts    basetypes.SetValue `tfsdk:"worker_hosts"`
+	WorkerHostsAll basetypes.SetValue `tfsdk:"worker_hosts_all"`
+	state          attr.ValueState
+}
+
+func (v ManualValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 3)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["master_hosts"] = basetypes.SetType{
+		ElemType: types.StringType,
+	}.TerraformType(ctx)
+	attrTypes["worker_hosts"] = basetypes.SetType{
+		ElemType: types.StringType,
+	}.TerraformType(ctx)
+	attrTypes["worker_hosts_all"] = basetypes.SetType{
+		ElemType: types.StringType,
+	}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 3)
+
+		val, err = v.MasterHosts.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["master_hosts"] = val
+
+		val, err = v.WorkerHosts.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["worker_hosts"] = val
+
+		val, err = v.WorkerHostsAll.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["worker_hosts_all"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v ManualValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v ManualValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v ManualValue) String() string {
+	return "ManualValue"
+}
+
+func (v ManualValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	var masterHostsVal basetypes.SetValue
+	switch {
+	case v.MasterHosts.IsUnknown():
+		masterHostsVal = types.SetUnknown(types.StringType)
+	case v.MasterHosts.IsNull():
+		masterHostsVal = types.SetNull(types.StringType)
+	default:
+		var d diag.Diagnostics
+		masterHostsVal, d = types.SetValue(types.StringType, v.MasterHosts.Elements())
+		diags.Append(d...)
+	}
+
+	if diags.HasError() {
+		return types.ObjectUnknown(map[string]attr.Type{
+			"master_hosts": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+			"worker_hosts": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+			"worker_hosts_all": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+		}), diags
+	}
+
+	var workerHostsVal basetypes.SetValue
+	switch {
+	case v.WorkerHosts.IsUnknown():
+		workerHostsVal = types.SetUnknown(types.StringType)
+	case v.WorkerHosts.IsNull():
+		workerHostsVal = types.SetNull(types.StringType)
+	default:
+		var d diag.Diagnostics
+		workerHostsVal, d = types.SetValue(types.StringType, v.WorkerHosts.Elements())
+		diags.Append(d...)
+	}
+
+	if diags.HasError() {
+		return types.ObjectUnknown(map[string]attr.Type{
+			"master_hosts": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+			"worker_hosts": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+			"worker_hosts_all": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+		}), diags
+	}
+
+	var workerHostsAllVal basetypes.SetValue
+	switch {
+	case v.WorkerHostsAll.IsUnknown():
+		workerHostsAllVal = types.SetUnknown(types.StringType)
+	case v.WorkerHostsAll.IsNull():
+		workerHostsAllVal = types.SetNull(types.StringType)
+	default:
+		var d diag.Diagnostics
+		workerHostsAllVal, d = types.SetValue(types.StringType, v.WorkerHostsAll.Elements())
+		diags.Append(d...)
+	}
+
+	if diags.HasError() {
+		return types.ObjectUnknown(map[string]attr.Type{
+			"master_hosts": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+			"worker_hosts": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+			"worker_hosts_all": basetypes.SetType{
+				ElemType: types.StringType,
+			},
+		}), diags
+	}
+
+	attributeTypes := map[string]attr.Type{
+		"master_hosts": basetypes.SetType{
+			ElemType: types.StringType,
+		},
+		"worker_hosts": basetypes.SetType{
+			ElemType: types.StringType,
+		},
+		"worker_hosts_all": basetypes.SetType{
+			ElemType: types.StringType,
+		},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"master_hosts":     masterHostsVal,
+			"worker_hosts":     workerHostsVal,
+			"worker_hosts_all": workerHostsAllVal,
+		})
+
+	return objVal, diags
+}
+
+func (v ManualValue) Equal(o attr.Value) bool {
+	other, ok := o.(ManualValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.MasterHosts.Equal(other.MasterHosts) {
+		return false
+	}
+
+	if !v.WorkerHosts.Equal(other.WorkerHosts) {
+		return false
+	}
+
+	if !v.WorkerHostsAll.Equal(other.WorkerHostsAll) {
+		return false
+	}
+
+	return true
+}
+
+func (v ManualValue) Type(ctx context.Context) attr.Type {
+	return ManualType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v ManualValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"master_hosts": basetypes.SetType{
+			ElemType: types.StringType,
+		},
+		"worker_hosts": basetypes.SetType{
+			ElemType: types.StringType,
+		},
+		"worker_hosts_all": basetypes.SetType{
+			ElemType: types.StringType,
+		},
+	}
 }
 
 var _ basetypes.ObjectTypable = ConfigHvmType{}
@@ -2056,6 +4478,24 @@ func (t ServerType) ValueFromObject(ctx context.Context, in basetypes.ObjectValu
 			fmt.Sprintf(`service_plan_id expected to be basetypes.Int64Value, was: %T`, servicePlanIdAttribute))
 	}
 
+	softwareRaidEnabledAttribute, ok := attributes["software_raid_enabled"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`software_raid_enabled is missing from object`)
+
+		return nil, diags
+	}
+
+	softwareRaidEnabledVal, ok := softwareRaidEnabledAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`software_raid_enabled expected to be basetypes.BoolValue, was: %T`, softwareRaidEnabledAttribute))
+	}
+
 	sshHostsAttribute, ok := attributes["ssh_hosts"]
 
 	if !ok {
@@ -2072,6 +4512,24 @@ func (t ServerType) ValueFromObject(ctx context.Context, in basetypes.ObjectValu
 		diags.AddError(
 			"Attribute Wrong Type",
 			fmt.Sprintf(`ssh_hosts expected to be basetypes.SetValue, was: %T`, sshHostsAttribute))
+	}
+
+	sshHostsAllAttribute, ok := attributes["ssh_hosts_all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ssh_hosts_all is missing from object`)
+
+		return nil, diags
+	}
+
+	sshHostsAllVal, ok := sshHostsAllAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ssh_hosts_all expected to be basetypes.SetValue, was: %T`, sshHostsAllAttribute))
 	}
 
 	sshKeyPairIdAttribute, ok := attributes["ssh_key_pair_id"]
@@ -2250,7 +4708,9 @@ func (t ServerType) ValueFromObject(ctx context.Context, in basetypes.ObjectValu
 		NetworkInterfaces:      networkInterfacesVal,
 		SecurityGroups:         securityGroupsVal,
 		ServicePlanId:          servicePlanIdVal,
+		SoftwareRaidEnabled:    softwareRaidEnabledVal,
 		SshHosts:               sshHostsVal,
+		SshHostsAll:            sshHostsAllVal,
 		SshKeyPairId:           sshKeyPairIdVal,
 		SshPasswordWo:          sshPasswordWoVal,
 		SshPasswordWoVersion:   sshPasswordWoVersionVal,
@@ -2489,6 +4949,24 @@ func NewServerValue(attributeTypes map[string]attr.Type, attributes map[string]a
 			fmt.Sprintf(`service_plan_id expected to be basetypes.Int64Value, was: %T`, servicePlanIdAttribute))
 	}
 
+	softwareRaidEnabledAttribute, ok := attributes["software_raid_enabled"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`software_raid_enabled is missing from object`)
+
+		return NewServerValueUnknown(), diags
+	}
+
+	softwareRaidEnabledVal, ok := softwareRaidEnabledAttribute.(basetypes.BoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`software_raid_enabled expected to be basetypes.BoolValue, was: %T`, softwareRaidEnabledAttribute))
+	}
+
 	sshHostsAttribute, ok := attributes["ssh_hosts"]
 
 	if !ok {
@@ -2505,6 +4983,24 @@ func NewServerValue(attributeTypes map[string]attr.Type, attributes map[string]a
 		diags.AddError(
 			"Attribute Wrong Type",
 			fmt.Sprintf(`ssh_hosts expected to be basetypes.SetValue, was: %T`, sshHostsAttribute))
+	}
+
+	sshHostsAllAttribute, ok := attributes["ssh_hosts_all"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ssh_hosts_all is missing from object`)
+
+		return NewServerValueUnknown(), diags
+	}
+
+	sshHostsAllVal, ok := sshHostsAllAttribute.(basetypes.SetValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ssh_hosts_all expected to be basetypes.SetValue, was: %T`, sshHostsAllAttribute))
 	}
 
 	sshKeyPairIdAttribute, ok := attributes["ssh_key_pair_id"]
@@ -2683,7 +5179,9 @@ func NewServerValue(attributeTypes map[string]attr.Type, attributes map[string]a
 		NetworkInterfaces:      networkInterfacesVal,
 		SecurityGroups:         securityGroupsVal,
 		ServicePlanId:          servicePlanIdVal,
+		SoftwareRaidEnabled:    softwareRaidEnabledVal,
 		SshHosts:               sshHostsVal,
+		SshHostsAll:            sshHostsAllVal,
 		SshKeyPairId:           sshKeyPairIdVal,
 		SshPasswordWo:          sshPasswordWoVal,
 		SshPasswordWoVersion:   sshPasswordWoVersionVal,
@@ -2772,7 +5270,9 @@ type ServerValue struct {
 	NetworkInterfaces      basetypes.SetValue    `tfsdk:"network_interfaces"`
 	SecurityGroups         basetypes.SetValue    `tfsdk:"security_groups"`
 	ServicePlanId          basetypes.Int64Value  `tfsdk:"service_plan_id"`
+	SoftwareRaidEnabled    basetypes.BoolValue   `tfsdk:"software_raid_enabled"`
 	SshHosts               basetypes.SetValue    `tfsdk:"ssh_hosts"`
+	SshHostsAll            basetypes.SetValue    `tfsdk:"ssh_hosts_all"`
 	SshKeyPairId           basetypes.Int64Value  `tfsdk:"ssh_key_pair_id"`
 	SshPasswordWo          basetypes.StringValue `tfsdk:"ssh_password_wo"`
 	SshPasswordWoVersion   basetypes.Int64Value  `tfsdk:"ssh_password_wo_version"`
@@ -2786,7 +5286,7 @@ type ServerValue struct {
 }
 
 func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
-	attrTypes := make(map[string]tftypes.Type, 19)
+	attrTypes := make(map[string]tftypes.Type, 21)
 
 	var val tftypes.Value
 	var err error
@@ -2804,8 +5304,12 @@ func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error
 		ElemType: types.StringType,
 	}.TerraformType(ctx)
 	attrTypes["service_plan_id"] = basetypes.Int64Type{}.TerraformType(ctx)
+	attrTypes["software_raid_enabled"] = basetypes.BoolType{}.TerraformType(ctx)
 	attrTypes["ssh_hosts"] = basetypes.SetType{
 		ElemType: SshHostsValue{}.Type(ctx),
+	}.TerraformType(ctx)
+	attrTypes["ssh_hosts_all"] = basetypes.SetType{
+		ElemType: SshHostsAllValue{}.Type(ctx),
 	}.TerraformType(ctx)
 	attrTypes["ssh_key_pair_id"] = basetypes.Int64Type{}.TerraformType(ctx)
 	attrTypes["ssh_password_wo"] = basetypes.StringType{}.TerraformType(ctx)
@@ -2825,7 +5329,7 @@ func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error
 
 	switch v.state {
 	case attr.ValueStateKnown:
-		vals := make(map[string]tftypes.Value, 19)
+		vals := make(map[string]tftypes.Value, 21)
 
 		val, err = v.DataDevice.ToTerraformValue(ctx)
 		if err != nil {
@@ -2890,12 +5394,26 @@ func (v ServerValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error
 
 		vals["service_plan_id"] = val
 
+		val, err = v.SoftwareRaidEnabled.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["software_raid_enabled"] = val
+
 		val, err = v.SshHosts.ToTerraformValue(ctx)
 		if err != nil {
 			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
 		}
 
 		vals["ssh_hosts"] = val
+
+		val, err = v.SshHostsAll.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["ssh_hosts_all"] = val
 
 		val, err = v.SshKeyPairId.ToTerraformValue(ctx)
 		if err != nil {
@@ -3047,6 +5565,35 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 		)
 	}
 
+	sshHostsAllVal := types.SetValueMust(
+		SshHostsAllType{
+			basetypes.ObjectType{
+				AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+			},
+		},
+		v.SshHostsAll.Elements(),
+	)
+
+	if v.SshHostsAll.IsNull() {
+		sshHostsAllVal = types.SetNull(
+			SshHostsAllType{
+				basetypes.ObjectType{
+					AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+				},
+			},
+		)
+	}
+
+	if v.SshHostsAll.IsUnknown() {
+		sshHostsAllVal = types.SetUnknown(
+			SshHostsAllType{
+				basetypes.ObjectType{
+					AttrTypes: SshHostsAllValue{}.AttributeTypes(ctx),
+				},
+			},
+		)
+	}
+
 	tagsVal := types.SetValueMust(
 		TagsType{
 			basetypes.ObjectType{
@@ -3131,9 +5678,13 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 			"security_groups": basetypes.SetType{
 				ElemType: types.StringType,
 			},
-			"service_plan_id": basetypes.Int64Type{},
+			"service_plan_id":       basetypes.Int64Type{},
+			"software_raid_enabled": basetypes.BoolType{},
 			"ssh_hosts": basetypes.SetType{
 				ElemType: SshHostsValue{}.Type(ctx),
+			},
+			"ssh_hosts_all": basetypes.SetType{
+				ElemType: SshHostsAllValue{}.Type(ctx),
 			},
 			"ssh_key_pair_id":         basetypes.Int64Type{},
 			"ssh_password_wo":         basetypes.StringType{},
@@ -3164,9 +5715,13 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 		"security_groups": basetypes.SetType{
 			ElemType: types.StringType,
 		},
-		"service_plan_id": basetypes.Int64Type{},
+		"service_plan_id":       basetypes.Int64Type{},
+		"software_raid_enabled": basetypes.BoolType{},
 		"ssh_hosts": basetypes.SetType{
 			ElemType: SshHostsValue{}.Type(ctx),
+		},
+		"ssh_hosts_all": basetypes.SetType{
+			ElemType: SshHostsAllValue{}.Type(ctx),
 		},
 		"ssh_key_pair_id":         basetypes.Int64Type{},
 		"ssh_password_wo":         basetypes.StringType{},
@@ -3203,7 +5758,9 @@ func (v ServerValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, 
 			"network_interfaces":       networkInterfacesVal,
 			"security_groups":          securityGroupsVal,
 			"service_plan_id":          v.ServicePlanId,
+			"software_raid_enabled":    v.SoftwareRaidEnabled,
 			"ssh_hosts":                sshHostsVal,
+			"ssh_hosts_all":            sshHostsAllVal,
 			"ssh_key_pair_id":          v.SshKeyPairId,
 			"ssh_password_wo":          v.SshPasswordWo,
 			"ssh_password_wo_version":  v.SshPasswordWoVersion,
@@ -3269,7 +5826,15 @@ func (v ServerValue) Equal(o attr.Value) bool {
 		return false
 	}
 
+	if !v.SoftwareRaidEnabled.Equal(other.SoftwareRaidEnabled) {
+		return false
+	}
+
 	if !v.SshHosts.Equal(other.SshHosts) {
+		return false
+	}
+
+	if !v.SshHostsAll.Equal(other.SshHostsAll) {
 		return false
 	}
 
@@ -3334,9 +5899,13 @@ func (v ServerValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
 		"security_groups": basetypes.SetType{
 			ElemType: types.StringType,
 		},
-		"service_plan_id": basetypes.Int64Type{},
+		"service_plan_id":       basetypes.Int64Type{},
+		"software_raid_enabled": basetypes.BoolType{},
 		"ssh_hosts": basetypes.SetType{
 			ElemType: SshHostsValue{}.Type(ctx),
+		},
+		"ssh_hosts_all": basetypes.SetType{
+			ElemType: SshHostsAllValue{}.Type(ctx),
 		},
 		"ssh_key_pair_id":         basetypes.Int64Type{},
 		"ssh_password_wo":         basetypes.StringType{},
@@ -4114,6 +6683,389 @@ func (v SshHostsValue) Type(ctx context.Context) attr.Type {
 }
 
 func (v SshHostsValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"ip":   basetypes.StringType{},
+		"name": basetypes.StringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = SshHostsAllType{}
+
+type SshHostsAllType struct {
+	basetypes.ObjectType
+}
+
+func (t SshHostsAllType) Equal(o attr.Type) bool {
+	other, ok := o.(SshHostsAllType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t SshHostsAllType) String() string {
+	return "SshHostsAllType"
+}
+
+func (t SshHostsAllType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if in.IsUnknown() {
+		return NewSshHostsAllValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewSshHostsAllValueNull(), nil
+	}
+
+	attributes := in.Attributes()
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return nil, diags
+	}
+
+	ipVal, ok := ipAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be basetypes.StringValue, was: %T`, ipAttribute))
+	}
+
+	nameAttribute, ok := attributes["name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`name is missing from object`)
+
+		return nil, diags
+	}
+
+	nameVal, ok := nameAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`name expected to be basetypes.StringValue, was: %T`, nameAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return SshHostsAllValue{
+		Ip:    ipVal,
+		Name:  nameVal,
+		state: attr.ValueStateKnown,
+	}, diags
+}
+
+func NewSshHostsAllValueNull() SshHostsAllValue {
+	return SshHostsAllValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewSshHostsAllValueUnknown() SshHostsAllValue {
+	return SshHostsAllValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewSshHostsAllValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (SshHostsAllValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing SshHostsAllValue Attribute Value",
+				"While creating a SshHostsAllValue value, a missing attribute value was detected. "+
+					"A SshHostsAllValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("SshHostsAllValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid SshHostsAllValue Attribute Type",
+				"While creating a SshHostsAllValue value, an invalid attribute value was detected. "+
+					"A SshHostsAllValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("SshHostsAllValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("SshHostsAllValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra SshHostsAllValue Attribute Value",
+				"While creating a SshHostsAllValue value, an extra attribute value was detected. "+
+					"A SshHostsAllValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra SshHostsAllValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	ipVal, ok := ipAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be basetypes.StringValue, was: %T`, ipAttribute))
+	}
+
+	nameAttribute, ok := attributes["name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`name is missing from object`)
+
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	nameVal, ok := nameAttribute.(basetypes.StringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`name expected to be basetypes.StringValue, was: %T`, nameAttribute))
+	}
+
+	if diags.HasError() {
+		return NewSshHostsAllValueUnknown(), diags
+	}
+
+	return SshHostsAllValue{
+		Ip:    ipVal,
+		Name:  nameVal,
+		state: attr.ValueStateKnown,
+	}, diags
+}
+
+func NewSshHostsAllValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) SshHostsAllValue {
+	object, diags := NewSshHostsAllValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewSshHostsAllValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t SshHostsAllType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewSshHostsAllValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewSshHostsAllValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewSshHostsAllValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewSshHostsAllValueMust(SshHostsAllValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t SshHostsAllType) ValueType(ctx context.Context) attr.Value {
+	return SshHostsAllValue{}
+}
+
+var _ basetypes.ObjectValuable = SshHostsAllValue{}
+
+type SshHostsAllValue struct {
+	Ip    basetypes.StringValue `tfsdk:"ip"`
+	Name  basetypes.StringValue `tfsdk:"name"`
+	state attr.ValueState
+}
+
+func (v SshHostsAllValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 2)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["ip"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["name"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 2)
+
+		val, err = v.Ip.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["ip"] = val
+
+		val, err = v.Name.ToTerraformValue(ctx)
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["name"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v SshHostsAllValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v SshHostsAllValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v SshHostsAllValue) String() string {
+	return "SshHostsAllValue"
+}
+
+func (v SshHostsAllValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributeTypes := map[string]attr.Type{
+		"ip":   basetypes.StringType{},
+		"name": basetypes.StringType{},
+	}
+
+	if v.IsNull() {
+		return types.ObjectNull(attributeTypes), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(attributeTypes), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		attributeTypes,
+		map[string]attr.Value{
+			"ip":   v.Ip,
+			"name": v.Name,
+		})
+
+	return objVal, diags
+}
+
+func (v SshHostsAllValue) Equal(o attr.Value) bool {
+	other, ok := o.(SshHostsAllValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.Ip.Equal(other.Ip) {
+		return false
+	}
+
+	if !v.Name.Equal(other.Name) {
+		return false
+	}
+
+	return true
+}
+
+func (v SshHostsAllValue) Type(ctx context.Context) attr.Type {
+	return SshHostsAllType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v SshHostsAllValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
 	return map[string]attr.Type{
 		"ip":   basetypes.StringType{},
 		"name": basetypes.StringType{},

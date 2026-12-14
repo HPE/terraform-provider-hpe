@@ -17,6 +17,10 @@ Service Plans in HPE Morpheus Enterprise determine the memory, storage, and core
 
 {{ tffile "examples/resources/morpheus_service_plan/example.tf" }}
 
+A plan that only one tenant can see, offered in one group:
+
+{{ tffile "examples/resources/morpheus_service_plan/example_scoped.tf" }}
+
 {{ .SchemaMarkdown | trimspace }}
 
 {{ if .HasImport -}}
@@ -34,6 +38,20 @@ Service Plans determine the memory, storage, and cores configuration during prov
 
 ## Memory and Storage Size Types
 The `memory_size_type` and `storage_size_type` attributes control the visual representation in the Morpheus UI of the storage unit used for the top-level `max_memory` and `max_storage` fields. The API has logic to resize the internal byte representation of `max_memory` and `max_storage` on performing a PUT to the Service Plans API.
+
+The memory ranges (`config_ranges.min_memory` and `max_memory`) are in bytes, which is how Morpheus stores them and compares them with an instance's memory. Morpheus 9.1 and later store them in whole units of `memory_size_type` — a range must be a whole number of MiB (or GiB when `memory_size_type` is `gb`), and the provider reports a value that is not.
+
+## Visibility and Permissions
+
+`visibility` says who can see the plan: `public` (the default), every tenant; `private`, the owning tenant and the tenants in `tenant_ids`. The owning tenant always sees its own plans. `tenant_ids` leaves out the tenant the provider is signed in as, which for a plan the provider created is the owner; manage a plan with the credentials of the tenant that owns it, since Morpheus applies permission changes to a private plan only for its owner, and a plan owned by another tenant shows that tenant in `tenant_ids`. `tenant_ids` can be set by the master tenant only: Morpheus does not report a plan's tenants to a sub-tenant, so the provider refuses it there at plan time. `resource_permissions` says which groups the plan is offered in for provisioning and reconfiguring, whatever the visibility: every group when it is not set (`all = true`), or the groups in `group_ids`. A plan created by a sub-tenant is always `private`. Removing the `resource_permissions` block keeps the groups the plan currently has; set `all = true` to offer the plan in every group.
+
+## Importing an Existing Plan
+
+A plan imported with a configuration that sets `region_code`, `tenant_ids`, `max_disks` or `price_set_ids` shows one in-place update on the first plan afterwards. When the configuration matches the plan as imported, only `last_updated` shows as known after apply: the update re-sends the values the plan already has, so none of the settings this resource manages change, and it records what the configuration sets so that removing one of these attributes later clears it. When the configuration differs from the imported plan, that first update applies the differences like any other update. A value the configuration never set is kept.
+
+## Editable
+
+A plan is `editable` by default. Created with `editable = false`, the plan is locked on the appliance: Morpheus ignores changes to its name, code, description, limits, custom flags, volume setting (`add_volumes`), sort order, region code and provision type (its price sets, permissions and ranges can still be changed, and its visibility by the master tenant on its own or an ownerless plan), and the UI offers no edit. The flag is set on create only, so changing it replaces the plan; the provider refuses to plan a change Morpheus would ignore.
 
 ## Custom Ranges
 The custom ranges found in the `config_ranges` attributes control the minimum and maximum ranges of various system properties when the Service Plan is applied to an Instance. For these to be set, the accompanying `custom` Boolean attribute must be set to `true`. For example, to set a maximum storage for the Service Plan, set `custom_max_storage` to `true` and set the `max_storage` attribute to the desired max storage.

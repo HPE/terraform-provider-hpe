@@ -240,8 +240,8 @@ type serverSideParams struct {
 	phrase             *string
 	systemImage        *bool
 	includeSystemImage *bool
-	labels             *string
-	allLabels          *string
+	labels             []string
+	allLabels          []string
 	sort               *string
 	direction          *string
 }
@@ -261,6 +261,8 @@ func buildServerSideParams(
 		imageTypes:   stringsFromSet(ctx, config.ImageType, diags),
 		descriptions: stringsFromSet(ctx, config.Description, diags),
 		imageIDs:     int64sFromSet(ctx, config.ImageId, diags),
+		labels:       stringsFromSet(ctx, config.LabelsSet, diags),
+		allLabels:    stringsFromSet(ctx, config.AllLabelsSet, diags),
 	}
 
 	if !config.FilterType.IsNull() && !config.FilterType.IsUnknown() {
@@ -279,12 +281,14 @@ func buildServerSideParams(
 		p.includeSystemImage = config.IncludeSystemImage.ValueBoolPointer()
 	}
 
+	// The deprecated single-string forms conflict with their set, so at most
+	// one of each pair is configured; a string is the list of one it stands for.
 	if !config.Labels.IsNull() && !config.Labels.IsUnknown() {
-		p.labels = config.Labels.ValueStringPointer()
+		p.labels = []string{config.Labels.ValueString()}
 	}
 
 	if !config.AllLabels.IsNull() && !config.AllLabels.IsUnknown() {
-		p.allLabels = config.AllLabels.ValueStringPointer()
+		p.allLabels = []string{config.AllLabels.ValueString()}
 	}
 
 	if !config.Sort.IsNull() && !config.Sort.IsUnknown() {
@@ -328,12 +332,12 @@ func (p serverSideParams) apply(
 		apiReq = apiReq.IncludeSystemImage(*p.includeSystemImage)
 	}
 
-	if p.labels != nil {
-		apiReq = apiReq.Labels(*p.labels)
+	if len(p.labels) > 0 {
+		apiReq = apiReq.Labels(p.labels)
 	}
 
-	if p.allLabels != nil {
-		apiReq = apiReq.AllLabels(*p.allLabels)
+	if len(p.allLabels) > 0 {
+		apiReq = apiReq.AllLabels(p.allLabels)
 	}
 
 	if p.sort != nil {

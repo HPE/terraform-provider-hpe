@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -155,6 +157,7 @@ func getImageByName(
 		) ([]sdk.ListVirtualImages200ResponseAllOfVirtualImagesInner, int64, error) {
 			req := client.LibraryAPI.ListVirtualImages(ctx).
 				Name(name).
+				FilterType(filterType(data)).
 				Max(max).
 				Offset(offset)
 
@@ -214,9 +217,18 @@ func getImageByName(
 	images = matched
 
 	if len(images) > 1 {
+		ids := make([]string, 0, len(images))
+		for _, image := range images {
+			if image.Id != nil {
+				ids = append(ids, strconv.FormatInt(*image.Id, 10))
+			}
+		}
+
 		diags.AddError(
 			"multiple images were returned",
-			fmt.Sprintf("datasource expected 1 image, but %d were found", len(images)),
+			fmt.Sprintf("datasource expected 1 image, but %d were found (ids %s); "+
+				"narrow with image_type or filter_type, or look up by id",
+				len(images), strings.Join(ids, ", ")),
 		)
 
 		return diags
@@ -455,4 +467,18 @@ func tagValue(
 		Value: convert.StrToType(in.Value),
 		state: attr.ValueStateKnown,
 	}
+}
+
+// defaultFilterType diverges from the API's own default of User, as
+// hpe_morpheus_images does: a lookup by name that cannot see synced and
+// system images cannot find the images most instances are provisioned from.
+const defaultFilterType = "All"
+
+// filterType is the listing filter a lookup by name sends.
+func filterType(data *ImageModel) string {
+	if data.FilterType.IsNull() || data.FilterType.IsUnknown() {
+		return defaultFilterType
+	}
+
+	return data.FilterType.ValueString()
 }

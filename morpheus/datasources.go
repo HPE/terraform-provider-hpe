@@ -10,16 +10,19 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/backup"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/backupjob"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/backuptype"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/budget"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/cloud"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/cluster"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/clusterlayout"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/clusterlayouts"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/clusters"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/cyphersecret"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/datastore"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/datastores"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/datastoretypes"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/environment"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/group"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/guidancerecommendations"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/host"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/hostprofile"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/hostprofilecompliance"
@@ -28,6 +31,7 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/image"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/images"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instance"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instances"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instancesnapshot"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/instancetypelayout"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/loadbalancer"
@@ -61,10 +65,13 @@ import (
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/ostypeimage"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/plugin"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/policy"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/price"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/priceset"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/role"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/securitygroup"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/securitygroups"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/serviceplan"
+	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/settingguidance"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/storageserver"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/storageservers"
 	"github.com/HPE/terraform-provider-hpe/morpheus/framework/datasources/storagevolume"
@@ -118,7 +125,11 @@ func (p *MorpheusProvider) DataSources(
 ) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		backup.NewDataSource,
+		cyphersecret.NewDataSource,
 		backuptype.NewDataSource,
+		budget.NewDataSource,
+		price.NewDataSource,
+		priceset.NewDataSource,
 		cluster.NewDataSource,
 		clusters.NewDataSource,
 		cloud.NewDataSource,
@@ -132,7 +143,9 @@ func (p *MorpheusProvider) DataSources(
 		hostprofilecompliance.NewDataSource,
 		host.NewDataSource,
 		hosts.NewDataSource,
+		guidancerecommendations.NewDataSource,
 		instance.NewDataSource,
+		instances.NewDataSource,
 		instancetypelayout.NewDataSource,
 		image.NewDataSource,
 		images.NewDataSource,
@@ -227,5 +240,6 @@ func (p *MorpheusProvider) DataSources(
 		virtualswitch.NewDataSource,
 		virtualswitches.NewDataSource,
 		clusteravailablenics.NewDataSource,
+		settingguidance.NewDataSource,
 	}
 }

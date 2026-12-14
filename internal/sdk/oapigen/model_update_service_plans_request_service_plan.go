@@ -26,8 +26,12 @@ type UpdateServicePlansRequestServicePlan struct {
 	Code *string `json:"code,omitempty"`
 	// Service plan description; null clears it
 	Description NullableString `json:"description,omitempty"`
-	// Can be used to enable / disable the editability of the service plan.
-	Editable *bool `json:"editable,omitempty"`
+	// The region code of the clouds the plan is offered in, for cloud types whose plans are regional (Amazon, Azure, Alibaba, ...); null clears it, offering the plan in every region.
+	RegionCode NullableString `json:"regionCode,omitempty"`
+	// Who can see the plan: `public`, every tenant; `private`, the owning tenant and the tenants in `permissions.tenantPermissions.accounts`. Bound as sent on an editable plan; on a plan that is not editable it changes only for the master tenant, on its own or an ownerless plan.
+	Visibility *string `json:"visibility,omitempty"`
+	// Whether the plan is offered. Bound on every update, and the one property an update binds on a plan that is not editable; the activate and deactivate operations set it as well.
+	Active *bool `json:"active,omitempty"`
 	// Max storage size in bytes
 	MaxStorage *int64 `json:"maxStorage,omitempty"`
 	// Max memory size in bytes
@@ -39,6 +43,8 @@ type UpdateServicePlansRequestServicePlan struct {
 	MaxDisks       NullableInt64                                      `json:"maxDisks,omitempty"`
 	ProvisionType  *UpdateServicePlansRequestServicePlanProvisionType `json:"provisionType,omitempty"`
 	CoresPerSocket *int64                                             `json:"coresPerSocket,omitempty"`
+	// Max number of GPUs
+	MaxGpus *int64 `json:"maxGpus,omitempty"`
 	// Can be used to enable / disable customizable cpu
 	CustomCpu *bool `json:"customCpu,omitempty"`
 	// Can be used to enable / disable customizable cores
@@ -55,6 +61,7 @@ type UpdateServicePlansRequestServicePlan struct {
 	SortOrder *int64 `json:"sortOrder,omitempty"`
 	// List of price sets to include in service plan
 	PriceSets            []UpdateServicePlansRequestServicePlanPriceSetsInner `json:"priceSets,omitempty"`
+	Permissions          *UpdateServicePlansRequestServicePlanPermissions     `json:"permissions,omitempty"`
 	Config               *UpdateServicePlansRequestServicePlanConfig          `json:"config,omitempty"`
 	AdditionalProperties map[string]interface{}                               `json:",remain"`
 }
@@ -80,8 +87,14 @@ func (o UpdateServicePlansRequestServicePlan) ToMap() (map[string]interface{}, e
 	if o.Description.IsSet() {
 		toSerialize["description"] = o.Description.Get()
 	}
-	if !IsNil(o.Editable) {
-		toSerialize["editable"] = o.Editable
+	if o.RegionCode.IsSet() {
+		toSerialize["regionCode"] = o.RegionCode.Get()
+	}
+	if !IsNil(o.Visibility) {
+		toSerialize["visibility"] = o.Visibility
+	}
+	if !IsNil(o.Active) {
+		toSerialize["active"] = o.Active
 	}
 	if !IsNil(o.MaxStorage) {
 		toSerialize["maxStorage"] = o.MaxStorage
@@ -103,6 +116,9 @@ func (o UpdateServicePlansRequestServicePlan) ToMap() (map[string]interface{}, e
 	}
 	if !IsNil(o.CoresPerSocket) {
 		toSerialize["coresPerSocket"] = o.CoresPerSocket
+	}
+	if !IsNil(o.MaxGpus) {
+		toSerialize["maxGpus"] = o.MaxGpus
 	}
 	if !IsNil(o.CustomCpu) {
 		toSerialize["customCpu"] = o.CustomCpu
@@ -127,6 +143,9 @@ func (o UpdateServicePlansRequestServicePlan) ToMap() (map[string]interface{}, e
 	}
 	if !IsNil(o.PriceSets) {
 		toSerialize["priceSets"] = o.PriceSets
+	}
+	if !IsNil(o.Permissions) {
+		toSerialize["permissions"] = o.Permissions
 	}
 	if !IsNil(o.Config) {
 		toSerialize["config"] = o.Config

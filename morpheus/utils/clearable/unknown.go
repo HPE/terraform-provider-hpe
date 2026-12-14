@@ -4,14 +4,17 @@ package clearable
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
@@ -337,7 +340,7 @@ func runPlanModifiers(
 			Path: p, PathExpression: p.Expression(), Private: resp.Private,
 			Config: req.Config, Plan: resp.Plan, State: req.State,
 		}
-		diags.Append(get(ctx, p, req.Config, req.State, resp.Plan, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
+		diags.Append(getBase(ctx, p, req.Config, req.State, resp.Plan, toList, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
 		if diags.HasError() {
 			return diags
 		}
@@ -350,7 +353,14 @@ func runPlanModifiers(
 			r.PlanValue, r.Private = mr.PlanValue, mr.Private
 		}
 
-		diags.Append(resp.Plan.SetAttribute(ctx, p, r.PlanValue)...)
+		var value attr.Value = r.PlanValue
+		if typ, ok := sa.(schema.Attribute).GetType().(basetypes.ListTypable); ok {
+			v, vdiags := typ.ValueFromList(ctx, r.PlanValue)
+			diags.Append(vdiags...)
+			value = v
+		}
+
+		diags.Append(resp.Plan.SetAttribute(ctx, p, value)...)
 	case schema.SetAttribute, schema.SetNestedAttribute:
 		var mods []planmodifier.Set
 		if s, ok := sa.(schema.SetAttribute); ok {
@@ -363,7 +373,7 @@ func runPlanModifiers(
 			Path: p, PathExpression: p.Expression(), Private: resp.Private,
 			Config: req.Config, Plan: resp.Plan, State: req.State,
 		}
-		diags.Append(get(ctx, p, req.Config, req.State, resp.Plan, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
+		diags.Append(getBase(ctx, p, req.Config, req.State, resp.Plan, toSet, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
 		if diags.HasError() {
 			return diags
 		}
@@ -376,7 +386,14 @@ func runPlanModifiers(
 			r.PlanValue, r.Private = mr.PlanValue, mr.Private
 		}
 
-		diags.Append(resp.Plan.SetAttribute(ctx, p, r.PlanValue)...)
+		var value attr.Value = r.PlanValue
+		if typ, ok := sa.(schema.Attribute).GetType().(basetypes.SetTypable); ok {
+			v, vdiags := typ.ValueFromSet(ctx, r.PlanValue)
+			diags.Append(vdiags...)
+			value = v
+		}
+
+		diags.Append(resp.Plan.SetAttribute(ctx, p, value)...)
 	case schema.MapAttribute, schema.MapNestedAttribute:
 		var mods []planmodifier.Map
 		if m, ok := sa.(schema.MapAttribute); ok {
@@ -389,7 +406,7 @@ func runPlanModifiers(
 			Path: p, PathExpression: p.Expression(), Private: resp.Private,
 			Config: req.Config, Plan: resp.Plan, State: req.State,
 		}
-		diags.Append(get(ctx, p, req.Config, req.State, resp.Plan, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
+		diags.Append(getBase(ctx, p, req.Config, req.State, resp.Plan, toMap, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
 		if diags.HasError() {
 			return diags
 		}
@@ -402,7 +419,14 @@ func runPlanModifiers(
 			r.PlanValue, r.Private = mr.PlanValue, mr.Private
 		}
 
-		diags.Append(resp.Plan.SetAttribute(ctx, p, r.PlanValue)...)
+		var value attr.Value = r.PlanValue
+		if typ, ok := sa.(schema.Attribute).GetType().(basetypes.MapTypable); ok {
+			v, vdiags := typ.ValueFromMap(ctx, r.PlanValue)
+			diags.Append(vdiags...)
+			value = v
+		}
+
+		diags.Append(resp.Plan.SetAttribute(ctx, p, value)...)
 	case schema.ObjectAttribute, schema.SingleNestedAttribute:
 		var mods []planmodifier.Object
 		if o, ok := sa.(schema.ObjectAttribute); ok {
@@ -415,7 +439,7 @@ func runPlanModifiers(
 			Path: p, PathExpression: p.Expression(), Private: resp.Private,
 			Config: req.Config, Plan: resp.Plan, State: req.State,
 		}
-		diags.Append(get(ctx, p, req.Config, req.State, resp.Plan, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
+		diags.Append(getBase(ctx, p, req.Config, req.State, resp.Plan, toObject, &r.ConfigValue, &r.StateValue, &r.PlanValue)...)
 		if diags.HasError() {
 			return diags
 		}
@@ -428,7 +452,18 @@ func runPlanModifiers(
 			r.PlanValue, r.Private = mr.PlanValue, mr.Private
 		}
 
-		diags.Append(resp.Plan.SetAttribute(ctx, p, r.PlanValue)...)
+		// The plan modifiers work on the base object value; the plan wants
+		// the schema's type, which for a generated nested attribute is a
+		// custom one (SetAttribute refuses a basetypes.ObjectValue there, as
+		// GetAttribute into one is — see getBase).
+		var value attr.Value = r.PlanValue
+		if typ, ok := sa.(schema.Attribute).GetType().(basetypes.ObjectTypable); ok {
+			v, vdiags := typ.ValueFromObject(ctx, r.PlanValue)
+			diags.Append(vdiags...)
+			value = v
+		}
+
+		diags.Append(resp.Plan.SetAttribute(ctx, p, value)...)
 	case schema.DynamicAttribute:
 		r := planmodifier.DynamicRequest{
 			Path: p, PathExpression: p.Expression(), Private: resp.Private,
@@ -449,6 +484,85 @@ func runPlanModifiers(
 
 		diags.Append(resp.Plan.SetAttribute(ctx, p, r.PlanValue)...)
 	}
+
+	return diags
+}
+
+// getBase reads the configuration, state and plan values at p as the base
+// collection or object value a plan modifier request wants. The values are
+// read as the schema type's own value and converted, because a generated
+// custom type (a nested attribute's ResourcePermissionsType, say) produces
+// its own value type and the framework refuses to read that straight into
+// the base type.
+func getBase[T attr.Value](
+	ctx context.Context,
+	p path.Path,
+	config tfsdk.Config,
+	state tfsdk.State,
+	plan tfsdk.Plan,
+	convert func(context.Context, attr.Value) (T, diag.Diagnostics),
+	configValue, stateValue, planValue *T,
+) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	read := func(get func(context.Context, path.Path, any) diag.Diagnostics, target *T) {
+		var v attr.Value
+		diags.Append(get(ctx, p, &v)...)
+		if diags.HasError() || v == nil {
+			return
+		}
+
+		converted, cdiags := convert(ctx, v)
+		diags.Append(cdiags...)
+		*target = converted
+	}
+
+	read(config.GetAttribute, configValue)
+	read(state.GetAttribute, stateValue)
+	read(plan.GetAttribute, planValue)
+
+	return diags
+}
+
+func toList(ctx context.Context, v attr.Value) (basetypes.ListValue, diag.Diagnostics) {
+	lv, ok := v.(basetypes.ListValuable)
+	if !ok {
+		return basetypes.ListValue{}, notA("list", v)
+	}
+
+	return lv.ToListValue(ctx)
+}
+
+func toSet(ctx context.Context, v attr.Value) (basetypes.SetValue, diag.Diagnostics) {
+	sv, ok := v.(basetypes.SetValuable)
+	if !ok {
+		return basetypes.SetValue{}, notA("set", v)
+	}
+
+	return sv.ToSetValue(ctx)
+}
+
+func toMap(ctx context.Context, v attr.Value) (basetypes.MapValue, diag.Diagnostics) {
+	mv, ok := v.(basetypes.MapValuable)
+	if !ok {
+		return basetypes.MapValue{}, notA("map", v)
+	}
+
+	return mv.ToMapValue(ctx)
+}
+
+func toObject(ctx context.Context, v attr.Value) (basetypes.ObjectValue, diag.Diagnostics) {
+	ov, ok := v.(basetypes.ObjectValuable)
+	if !ok {
+		return basetypes.ObjectValue{}, notA("object", v)
+	}
+
+	return ov.ToObjectValue(ctx)
+}
+
+func notA(kind string, v attr.Value) diag.Diagnostics {
+	var diags diag.Diagnostics
+	diags.AddError("clearable attributes", fmt.Sprintf("a %s attribute holds a %T, which is not a %s value", kind, v, kind))
 
 	return diags
 }

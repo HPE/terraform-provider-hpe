@@ -28,11 +28,13 @@ type AddServicePlansRequestServicePlan struct {
 	Code string `json:"code"`
 	// Service plan description
 	Description *string `json:"description,omitempty"`
-	// Service plan region code
+	// The region code of the clouds the plan is offered in, for cloud types whose plans are regional (Amazon, Azure, Alibaba, ...). A plan without one is offered in every region.
 	RegionCode *string `json:"regionCode,omitempty"`
-	// Can be used to enable / disable the editability of the service plan.
+	// Whether the plan is offered; true by default.
+	Active *bool `json:"active,omitempty"`
+	// Whether the plan can be edited after it is created. Set on create only: an update ignores `editable`, and an update of a plan that is not editable changes only `active`, `config`, `priceSets`, `permissions` and `visibility`; the plan's other properties keep their values.
 	Editable *bool `json:"editable,omitempty"`
-	// Can be used to enable / disable the visibility of the service plan, defaults to \"public\" unless the account is not a masterAccount in which the default is \"private\"
+	// Who can see the plan: `public`, every tenant; `private`, the owning tenant and the tenants in `permissions.tenantPermissions.accounts`. Defaults to `public` for the master tenant; forced to `private` on create for a sub-tenant (an update binds it as sent, see the update body).
 	Visibility *string `json:"visibility,omitempty"`
 	// Max storage size in bytes
 	MaxStorage int64 `json:"maxStorage"`
@@ -89,6 +91,9 @@ func (o AddServicePlansRequestServicePlan) ToMap() (map[string]interface{}, erro
 	}
 	if !IsNil(o.RegionCode) {
 		toSerialize["regionCode"] = o.RegionCode
+	}
+	if !IsNil(o.Active) {
+		toSerialize["active"] = o.Active
 	}
 	if !IsNil(o.Editable) {
 		toSerialize["editable"] = o.Editable

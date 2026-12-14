@@ -14,7 +14,23 @@ description: |-
 
 {{ .SchemaMarkdown | trimspace }}
 
+## Budget Period
+
+A budget follows either a calendar year (`year`) or a custom period (`start_date` and `end_date`): one of the two is required, and not both. A custom period is exactly 1, 2 or 3 whole years, from the first day of a month to the last day of one.
+
+## Budget Amounts
+
+`costs` takes one amount for every interval of the period, in interval order: 1 for a yearly budget, 4 per year for quarterly intervals, 12 per year for monthly ones. A single amount is accepted only for a period with a single interval. It is not spread over the intervals — Morpheus would apply it to the first one only — so for the same amount in every interval, repeat it, for example `costs = [for m in range(12) : 1000]`.
+
+### Upgrading from 2.3 and earlier
+
+Earlier releases accepted `year` together with `start_date` and `end_date` and ignored the dates, so the budget followed `year`. Such a configuration now fails to plan with *Invalid Attribute Combination*. Remove `start_date` and `end_date` to keep the budget as it is (no change is planned), or remove `year` to move the budget to the custom period, which changes its period on the appliance at the next apply.
+
+A configuration that sets neither `year` nor the dates fails to plan with *Missing budget period*. Earlier releases planned it and then failed during the apply, because Morpheus gives such a budget the current calendar year; set `year` to the year the budget should cover.
+
 ## Import
+
+A budget imported with a configuration that sets `forecast_type_id` shows one in-place update on the first plan afterwards. When the configuration matches the budget as imported, only `total_cost` shows as known after apply: the update re-sends the values the budget already has, so none of its settings change, and it records that the configuration sets the forecast model so that removing it later clears it. When the configuration differs from the imported budget, for example a different `forecast_type_id`, that first update applies the difference like any other update. A forecast model the configuration never set is kept.
 
 Import is supported using the resource ID.
 

@@ -20,7 +20,7 @@ import (
 // types Morpheus marks creatable (GET /api/server-types?creatable=true); the
 // others come into being through the object that owns them.
 var notCreatableHints = map[string]string{
-	"mvm":                 "an HVM hypervisor is created by hpe_morpheus_cluster as a member of its cluster; to add one to an existing cluster use the cluster's Add Worker (no resource yet)",
+	"mvm":                 "an HVM hypervisor is a member of its hpe_morpheus_cluster: list the machine in the cluster's server.ssh_hosts to add it",
 	"morpheusVm":          "an HVM virtual machine is created by hpe_morpheus_instance",
 	"morpheusWindowsVm":   "an HVM virtual machine is created by hpe_morpheus_instance",
 	"vmwareVm":            "a VMware virtual machine is created by hpe_morpheus_instance",

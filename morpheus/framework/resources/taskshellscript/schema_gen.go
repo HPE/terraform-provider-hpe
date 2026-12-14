@@ -115,8 +115,8 @@ func TaskShellScriptResourceSchema(ctx context.Context) schema.Schema {
 			"repository_id": schema.Int64Attribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "The ID of the git repository integration that holds the script, when source_type is repository.",
-				MarkdownDescription: "The ID of the git repository integration that holds the script, when source_type is repository.",
+				Description:         "The ID of the Git repository that holds the script, when source_type is repository. This is the id of a repository of a Git integration, as listed by GET /api/options/codeRepositories, not the id of the integration itself. On the other source types it is ignored.",
+				MarkdownDescription: "The ID of the Git repository that holds the script, when source_type is repository. This is the id of a repository of a Git integration, as listed by GET /api/options/codeRepositories, not the id of the integration itself. On the other source types it is ignored.",
 			},
 			"result_type": schema.StringAttribute{
 				Optional:            true,

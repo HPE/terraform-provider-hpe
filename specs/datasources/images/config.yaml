@@ -1,6 +1,37 @@
 images:
+  templates:
+    # The API's labels and allLabels are repeatable and the generated
+    # attributes are sets, kept as labels_set and all_labels_set. This data
+    # source shipped labels and all_labels as single strings (v2.1.0), so
+    # those stay, deprecated, as these templates over the vacated names; the
+    # provider sends the one value as a list of one.
+    labels:
+      string:
+        computed_optional_required: computed_optional
+        description: >-
+          Deprecated. Filter by one label; `labels_set` takes several.
+          Matching is case-insensitive; `%` acts as a wildcard.
+        deprecation_message: >-
+          Use labels_set, which takes several labels. labels will be removed
+          in a future release.
+    all_labels:
+      string:
+        computed_optional_required: computed_optional
+        description: >-
+          Deprecated. Filter by one label that must be present;
+          `all_labels_set` takes several. With one label this is the same as
+          `labels`.
+        deprecation_message: >-
+          Use all_labels_set, which takes several labels. all_labels will be
+          removed in a future release.
   moves:
     - virtual_images: images
+    # Order matters: the generated sets move to their new names before the
+    # deprecated string templates take the names they vacate.
+    - labels: labels_set                           # (components/parameters/labels.yaml)
+    - all_labels: all_labels_set                   # (components/parameters/allLabels.yaml)
+    - template-labels: labels                      # the v2.1.0 string attribute, deprecated
+    - template-all_labels: all_labels
     - images.accounts: images.tenants
     - images.config.azure_reference_virtual_image_configuration: images.config_azure
     - images.os_type.id: images.os_type_id
@@ -139,11 +170,19 @@ images:
         Takes precedence over `filter_type`, and is itself overridden by
         `system_image`.
     labels:
-      description: Filter by label. Images carrying any of the given labels match.
+      conflicts_with:
+        - labels_set
     all_labels:
+      conflicts_with:
+        - all_labels_set
+    labels_set:
       description: >-
-        Filter by label, requiring every given label to be present rather than
-        any.
+        Filter by label. An image matches if it carries any of the labels
+        given. Matching is case-insensitive; `%` acts as a wildcard.
+    all_labels_set:
+      description: >-
+        Filter by label, requiring every label given to be present rather than
+        any. Given together with `labels_set`, both must hold.
     sort:
       description: >-
         Property the server sorts by while paging. Defaults to `name`.

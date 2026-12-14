@@ -23,7 +23,10 @@ type AddClusterRequestClusterServer struct {
 	Config     AddClusterRequestClusterServerConfig      `json:"config"`
 	ServerType *AddClusterRequestClusterServerServerType `json:"serverType,omitempty"`
 	// Name to be used for host(s) created in the cluster
-	Name               string                                            `json:"name"`
+	Name string `json:"name"`
+	// Optional description for the host being added with `POST /api/clusters/{clusterId}/servers`; on cluster creation the server takes the cluster's description.
+	Description        NullableString                                    `json:"description,omitempty"`
+	Cloud              *AddClusterRequestClusterServerCloud              `json:"cloud,omitempty"`
 	Plan               AddClusterRequestClusterServerPlan                `json:"plan"`
 	ServicePlanOptions *AddClusterRequestClusterServerServicePlanOptions `json:"servicePlanOptions,omitempty"`
 	// The (optional) volumes parameter is for LV configuration, can create additional LVs at provision It should be passed as an array of Objects
@@ -48,6 +51,8 @@ type AddClusterRequestClusterServer struct {
 	Labels []string `json:"labels,omitempty"`
 	// Array of Host IPs and Names. This is used in conjunction with sshUsername and sshPassword/sshKeyPair to add existing hosts such as with HPE VM clusters.
 	SshHosts []AddClusterRequestClusterServerSshHostsInner `json:"sshHosts,omitempty"`
+	// One existing host to add, by IP address, when a single node is added to a cluster on a Manual layout. `sshHosts` lists several; a cluster's masters and workers are `sshMasterHosts` and `sshWorkerHosts`.
+	SshHost *string `json:"sshHost,omitempty"`
 	// A string consisting of comma-separated master host IP addresses.
 	SshMasterHosts *string `json:"sshMasterHosts,omitempty"`
 	// A string consisting of comma-separated worker host IP addresses.
@@ -57,11 +62,14 @@ type AddClusterRequestClusterServer struct {
 	// SSH Username
 	SshUsername *string `json:"sshUsername,omitempty"`
 	// SSH Password
-	SshPassword          NullableString                            `json:"sshPassword,omitempty"`
-	SshKeyPair           *AddClusterRequestClusterServerSshKeyPair `json:"sshKeyPair,omitempty"`
-	DataDevice           *string                                   `json:"dataDevice,omitempty"`
-	LvmEnabled           *bool                                     `json:"lvmEnabled,omitempty"`
-	AdditionalProperties map[string]interface{}                    `json:",remain"`
+	SshPassword NullableString                            `json:"sshPassword,omitempty"`
+	SshKeyPair  *AddClusterRequestClusterServerSshKeyPair `json:"sshKeyPair,omitempty"`
+	DataDevice  *string                                   `json:"dataDevice,omitempty"`
+	// Whether to put the node's data volume on LVM. The API reads the string `on`; a boolean is not read. LVM is also enabled when the server is given more than one volume.
+	LvmEnabled *string `json:"lvmEnabled,omitempty"`
+	// Whether to configure software RAID on the node. Used by HKS clusters on Manual layouts. The strings `on` and `off` are accepted as well.
+	SoftwareRaid         *bool                  `json:"softwareRaid,omitempty"`
+	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 
 type _AddClusterRequestClusterServer AddClusterRequestClusterServer
@@ -81,6 +89,12 @@ func (o AddClusterRequestClusterServer) ToMap() (map[string]interface{}, error) 
 		toSerialize["serverType"] = o.ServerType
 	}
 	toSerialize["name"] = o.Name
+	if o.Description.IsSet() {
+		toSerialize["description"] = o.Description.Get()
+	}
+	if !IsNil(o.Cloud) {
+		toSerialize["cloud"] = o.Cloud
+	}
 	toSerialize["plan"] = o.Plan
 	if !IsNil(o.ServicePlanOptions) {
 		toSerialize["servicePlanOptions"] = o.ServicePlanOptions
@@ -121,6 +135,9 @@ func (o AddClusterRequestClusterServer) ToMap() (map[string]interface{}, error) 
 	if !IsNil(o.SshHosts) {
 		toSerialize["sshHosts"] = o.SshHosts
 	}
+	if !IsNil(o.SshHost) {
+		toSerialize["sshHost"] = o.SshHost
+	}
 	if !IsNil(o.SshMasterHosts) {
 		toSerialize["sshMasterHosts"] = o.SshMasterHosts
 	}
@@ -144,6 +161,9 @@ func (o AddClusterRequestClusterServer) ToMap() (map[string]interface{}, error) 
 	}
 	if !IsNil(o.LvmEnabled) {
 		toSerialize["lvmEnabled"] = o.LvmEnabled
+	}
+	if !IsNil(o.SoftwareRaid) {
+		toSerialize["softwareRaid"] = o.SoftwareRaid
 	}
 
 	for key, value := range o.AdditionalProperties {

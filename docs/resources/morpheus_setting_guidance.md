@@ -8,6 +8,16 @@ description: |-
 
 Provides a Morpheus guidance setting resource.
 
+The guidance settings are a single, always-present configuration of the appliance, so this resource
+behaves like the other `hpe_morpheus_setting_*` resources:
+
+- **Create applies, destroy forgets.** Creating the resource applies the configured thresholds to the
+  appliance's. Destroying it removes it from Terraform state only: the appliance keeps its settings,
+  as the API has no operation to delete or reset them. Set the thresholds back explicitly before
+  destroying if the previous values are wanted.
+- **The recommendations themselves** are read with the `hpe_morpheus_guidance_recommendations` data
+  source.
+
 ## Example Usage
 
 ```terraform

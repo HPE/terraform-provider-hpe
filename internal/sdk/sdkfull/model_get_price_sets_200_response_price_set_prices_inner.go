@@ -29,12 +29,12 @@ type GetPriceSets200ResponsePriceSetPricesInner struct {
 	PriceType            *string                                               `json:"priceType,omitempty"`
 	PriceUnit            *string                                               `json:"priceUnit,omitempty"`
 	AdditionalPriceUnit  NullableString                                        `json:"additionalPriceUnit,omitempty"`
-	Price                NullableFloat32                                       `json:"price,omitempty"`
-	CustomPrice          NullableFloat32                                       `json:"customPrice,omitempty"`
+	Price                NullableFloat64                                       `json:"price,omitempty"`
+	CustomPrice          NullableFloat64                                       `json:"customPrice,omitempty"`
 	MarkupType           NullableString                                        `json:"markupType,omitempty"`
-	Markup               NullableFloat32                                       `json:"markup,omitempty"`
-	MarkupPercent        NullableFloat32                                       `json:"markupPercent,omitempty"`
-	Cost                 NullableFloat32                                       `json:"cost,omitempty"`
+	Markup               NullableFloat64                                       `json:"markup,omitempty"`
+	MarkupPercent        NullableFloat64                                       `json:"markupPercent,omitempty"`
+	Cost                 NullableFloat64                                       `json:"cost,omitempty"`
 	Currency             NullableString                                        `json:"currency,omitempty"`
 	IncurCharges         *string                                               `json:"incurCharges,omitempty"`
 	Platform             NullableString                                        `json:"platform,omitempty"`

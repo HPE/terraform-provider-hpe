@@ -1,0 +1,78 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Morpheus"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+Finds instances and returns a summary record for each — the instance's identity, status,
+placement (cloud, group, cluster), type, layout, plan, owner, labels and tags, and the ids
+of its servers and containers. Its usual purpose is discovery: resolving the instances that
+match some criteria so another resource or a `for_each` can act on them.
+
+Each element carries the fields [`hpe_morpheus_instance`](instance) reports, under the
+same names and nesting, less the per-container detail, interfaces, volumes, controllers,
+environment variables and configuration. Read the singular data source by `id` for those.
+
+`instances` is a set: it has no order and cannot be indexed. Ordering is not offered
+because the server pages by a non-unique key, so a stable order cannot be promised; use
+`one()` when exactly one match is expected, or sort the ids to pick one deterministically.
+`filter` values are Go regular expressions ([RE2 syntax](https://github.com/google/re2/wiki/Syntax)).
+
+~> **Narrow this data source server-side.** Every instance the server-side arguments admit
+is downloaded before anything else happens, and Terraform performs the read on refresh,
+plan and apply alike. Reach for at least one of the server-side arguments below before
+relying on `filter` blocks.
+
+## What narrows the download
+
+The arguments in the first group are passed to the API, so they reduce what is fetched.
+Everything else is applied by the provider afterwards, on whatever the first group
+returned.
+
+| Argument | Applied | Effect on the download |
+|---|---|---|
+| `instance_id`, `uuid` | server-side | Smallest possible read. Prefer them when the identifiers are known. |
+| `cloud_id`, `group_id`, `plan_id`, `server_id`, `parent_server_id`, `container_id` | server-side | Placement. Usually the most effective. |
+| `instance_type`, `instance_category`, `plan_code`, `plan_name` | server-side | What the instance is. |
+| `status`, `environment`, `agent_installed`, `created_by_id` | server-side | |
+| `phrase`, `description` | server-side | Substring of the name; `like` on the description. |
+| `labels`, `all_labels` | server-side | |
+| `last_updated`, the `expire_*` and `shutdown_*` ranges | server-side | |
+| `show_deleted`, `deleted`, `instance_level`, `include_system`, `include_tenants`, `tenant_id` | server-side | Widen or scope the read rather than narrow it. |
+| `filter` blocks | **client-side** | **Usually no effect on the download** — see below. |
+| `sort`, `direction` | server-side | Affect page order only, not volume. |
+
+!> A configuration using only `filter` blocks downloads **every** instance the caller can
+see before the first block is evaluated. The blocks are worth having — they take regular
+expressions, which the API cannot — but they are a way to express a match, not usually a
+way to fetch less.
+
+-> **One exception.** A single-valued `filter` block on `name` whose expression *starts
+with a literal* is used to narrow the fetch as well: `^web-`, `web.*01` and `^db[0-9]`
+contribute `web-`, `web` and `db` respectively, and the server is asked for names
+containing that. Expressions that begin with a pattern — `.*web`, `[a-z]+`, or an
+alternation such as `web|db` — offer nothing to narrow with, and every instance is
+fetched. Setting `phrase` yourself always takes precedence.
+
+-> There is deliberately no top-level `name` argument. The API's name match is a SQL `like`,
+which would sit beside a `filter` block that takes regular expressions — two pattern syntaxes
+on one data source. Use `phrase` for a case-insensitive substring of the name, or a `filter`
+block on `name` or `display_name` for a regular expression.
+
+## Choosing between this and `hpe_morpheus_instance`
+
+Use the singular [`hpe_morpheus_instance`](instance) to read one known instance in full: it
+returns the containers, interfaces, volumes and configuration this data source omits.
+
+Use this data source to discover instances — by placement, type, status, label or a name
+pattern — and to work with the set that results.
+
+## Example Usage
+
+{{ tffile "examples/data-sources/morpheus_instances/example.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}

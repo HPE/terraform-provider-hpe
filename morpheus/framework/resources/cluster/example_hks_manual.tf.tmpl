@@ -1,0 +1,35 @@
+resource "hpe_morpheus_cluster" "example_hks" {
+  name        = "{{.Name}}"
+  description = "{{.Description}}"
+  cloud_id    = {{.CloudId}}
+  group_id    = {{.GroupId}}
+
+  # A Manual HKS layout without an API load balancer.
+  layout_id = {{.LayoutId}}
+
+  config_hks = {
+    pod_cidr     = "172.20.0.0/16"
+    service_cidr = "172.30.0.0/16"
+
+    # Set true only for Hybrid layouts that support offline installation.
+    image_server_enabled = {{.ImageServerEnabled}}
+
+    # Existing machines, reached over SSH. Workers can be added or removed in place.
+    manual = {
+      # Exactly one master, or three for a non-Hybrid HA layout.
+      master_hosts = [{{.MasterHosts}}]
+      worker_hosts = [{{.WorkerHosts}}]
+    }
+  }
+
+  server = {
+    service_plan_id = {{.ServicePlanId}} # A Manual service plan.
+    ssh_username    = "{{.SshUsername}}"
+    ssh_key_pair_id = {{.SshKeyPairId}} # Or set ssh_password_wo instead.
+  }
+
+  timeouts = {
+    create = "90m"
+    update = "90m"
+  }
+}

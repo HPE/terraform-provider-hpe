@@ -45,6 +45,7 @@ resource "hpe_morpheus_user" "example" {
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
+- `enabled` (Boolean) Whether the user can sign in. Set false to disable the account without removing it: the user's access tokens are deleted, their sessions are ended and the UI refuses the login. Set true to re-enable it. When not set, a new user is enabled and an existing user keeps its current setting. Do not disable the user the provider itself signs in as.
 - `first_name` (String) User's first name (optional)
 - `last_name` (String) User's last name (optional)
 - `linux_key_pair_id` (Number) Linux key pair id (optional)

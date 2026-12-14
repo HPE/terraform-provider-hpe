@@ -29,10 +29,16 @@ resource "hpe_morpheus_group" "example" {
 
 ### Optional
 
+- `change_management_integration_id` (Number) The ID of the change management integration that approves changes to the group's instances. Remove it to clear.
 - `cloud_ids` (List of Number) List of cloud ids to add to the group
+- `cmdb_discovery` (Boolean) Whether instances discovered in the group's clouds are also recorded in the CMDB integration. When not set, a new group has it off and an existing group keeps its current setting.
+- `cmdb_integration_id` (Number) The ID of the CMDB integration (for example ServiceNow) the group's instances are recorded in. Remove it to clear.
 - `code` (String) Optional code for use with policies
+- `config_management_integration_id` (Number) The ID of the configuration management integration (Ansible, Chef, Puppet, Salt, …) applied to the group's instances. Remove it to clear.
+- `dns_integration_id` (Number) The ID of the DNS integration the group's instances register with. Remove it to clear. Morpheus detaches the previous integration only when it is a Microsoft DNS or Consul integration; for any other DNS integration type, clearing or changing this leaves the previous one attached to the group, to be removed in Morpheus.
 - `labels` (Set of String) The organization labels associated with the group
 - `location` (String) Optional location for the group
+- `service_registry_integration_id` (Number) The ID of the service registry integration (for example Consul) the group's instances register with. Remove it to clear.
 
 ### Read-Only
 

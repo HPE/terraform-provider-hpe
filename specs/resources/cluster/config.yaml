@@ -20,7 +20,318 @@ cluster:
             imports:
             - path: github.com/hashicorp/terraform-plugin-framework-validators/dynamicvalidator
             - path: github.com/hashicorp/terraform-plugin-framework/path
-            schema_definition: dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm")}...)
+            schema_definition: dynamicvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config_hvm"), path.MatchRoot("config_external_kubernetes"), path.MatchRoot("config_hks")}...)
+    config_external_kubernetes:
+      single_nested:
+        computed_optional_required: optional
+        description: |-
+          Credentials of an existing Kubernetes cluster to register with Morpheus as an external Kubernetes
+          cluster (type `external-kubernetes-cluster`). Mutually exclusive with `config` and `config_hvm`; use a
+          layout of provision type `external`. Morpheus has no update for these credentials, so a change to any
+          of them replaces the registration (the external cluster itself is never touched). Deleting the
+          resource unregisters the cluster from Morpheus and leaves it running.
+        validators:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator
+            - path: github.com/hashicorp/terraform-plugin-framework/path
+            schema_definition: objectvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config"), path.MatchRoot("config_hvm"), path.MatchRoot("config_hks")}...)
+        attributes:
+        - name: api_url
+          string:
+            computed_optional_required: required
+            description: URL of the Kubernetes API server, for example `https://10.0.0.5:6443` (Morpheus `apiUrl`).
+        - name: api_token_wo
+          string:
+            computed_optional_required: optional
+            sensitive: true
+            write_only: true
+            description: |-
+              Bearer token of a service account Morpheus uses to manage the cluster (Morpheus `apiToken`).
+              Write-only: never stored in state; a change is detected through a digest and replaces the
+              registration. At least one of `api_token_wo` and `service_access_wo` is required.
+            validators:
+            - custom:
+                imports:
+                - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+                - path: github.com/hashicorp/terraform-plugin-framework/path
+                schema_definition: |-
+                  stringvalidator.AtLeastOneOf(path.Expressions{
+                    path.MatchRelative().AtParent().AtName("service_access_wo"),
+                  }...)
+        - name: service_access_wo
+          string:
+            computed_optional_required: optional
+            sensitive: true
+            write_only: true
+            description: |-
+              Kubeconfig granting Morpheus access to the cluster (Morpheus `serviceAccess`). Write-only: never
+              stored in state; a change is detected through a digest and replaces the registration.
+    # HKS. Common Kubernetes settings at the top level and exactly one node
+    # source block. Node counts and the options that apply come from the layout.
+    config_hks:
+      single_nested:
+        computed_optional_required: optional
+        description: >-
+          Configuration for an HPE Kubernetes Service (HKS) cluster. Set exactly one node source block
+          (currently manual). Node counts, HA mode, and which options apply are read from the layout
+          selected with layout_id. Mutually exclusive with config and config_hvm. Changing
+          manual.worker_hosts adds or removes workers in place; any other change — the masters, the CIDRs,
+          the load balancer, the other settings — destroys and recreates the cluster.
+        validators:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator
+            - path: github.com/hashicorp/terraform-plugin-framework/path
+            schema_definition: objectvalidator.ConflictsWith(path.Expressions{path.MatchRoot("config"), path.MatchRoot("config_hvm"), path.MatchRoot("config_external_kubernetes")}...)
+        # Replaces the cluster on any change but manual.worker_hosts, which is
+        # reconciled in place (hks.go).
+        plan_modifiers:
+        - custom:
+            schema_definition: hksConfigRequiresReplace()
+        attributes:
+        - name: pod_cidr
+          string:
+            computed_optional_required: computed_optional
+            default:
+              static: "172.20.0.0/16"
+            description: The cluster pod CIDR. Defaults to 172.20.0.0/16.
+            validators:
+            - custom:
+                schema_definition: "networkAddressValidator{cidr: true}"
+        - name: service_cidr
+          string:
+            computed_optional_required: computed_optional
+            default:
+              static: "172.30.0.0/16"
+            description: The cluster service CIDR. Defaults to 172.30.0.0/16.
+            validators:
+            - custom:
+                schema_definition: "networkAddressValidator{cidr: true}"
+        - name: cluster_repo_account_id
+          int64:
+            computed_optional_required: optional
+            description: The ID of the Docker registry integration used by the cluster.
+            validators:
+            - custom:
+                imports:
+                - path: github.com/hashicorp/terraform-plugin-framework-validators/int64validator
+                schema_definition: int64validator.AtLeast(1)
+        - name: image_server_enabled
+          bool:
+            computed_optional_required: computed_optional
+            default:
+              static: false
+            description: >-
+              Whether the cluster acts as an image server for an air-gapped bootstrap. Only allowed on
+              layouts that support offline installation (the HKS Hybrid layouts). Defaults to false.
+        - name: create_user
+          bool:
+            computed_optional_required: optional
+            description: Whether to create a user on the nodes. When omitted, sends createUser as null to Morpheus.
+        - name: load_balancer
+          single_nested:
+            computed_optional_required: optional
+            description: >-
+              Kubernetes API load balancer. Required when the layout takes a load balancer (the HKS
+              Hybrid HA layouts) and not allowed otherwise. Uses TCP port 6443 with backend port 6443.
+            attributes:
+            - name: type_id
+              string:
+                computed_optional_required: computed_optional
+                default:
+                  static: "-4"
+                description: >-
+                  The built-in load balancer type Morpheus creates a load balancer of, with the cluster, when
+                  `load_balancer_id` is not set: `-4` (kube-vip, the default, used by the HKS Hybrid HA
+                  layouts), `-3` (Azure) or `-2` (Amazon ELB). Not used when `load_balancer_id` is set.
+                validators:
+                - custom:
+                    imports:
+                    - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+                    schema_definition: stringvalidator.OneOf("-4", "-3", "-2")
+            - name: load_balancer_id
+              int64:
+                computed_optional_required: optional
+                description: >-
+                  The ID of an existing Morpheus load balancer to create the Kubernetes API virtual server
+                  on. When omitted, Morpheus creates a load balancer of the built-in `type_id` with the cluster.
+                validators:
+                - custom:
+                    imports:
+                    - path: github.com/hashicorp/terraform-plugin-framework-validators/int64validator
+                    schema_definition: int64validator.AtLeast(1)
+            - name: vip_address
+              string:
+                computed_optional_required: optional
+                description: >-
+                  The virtual IP address of the Kubernetes API endpoint. Exactly one of `vip_address` and
+                  `vip_pool_id` is set: with a pool, Morpheus leases the endpoint's address from it.
+                validators:
+                - custom:
+                    schema_definition: "networkAddressValidator{}"
+                - custom:
+                    imports:
+                    - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+                    - path: github.com/hashicorp/terraform-plugin-framework/path
+                    schema_definition: stringvalidator.ExactlyOneOf(path.MatchRelative().AtParent().AtName("vip_pool_id"))
+            - name: vip_pool_id
+              int64:
+                computed_optional_required: optional
+                description: >-
+                  The ID of the network pool (not a VM compute resource pool) Morpheus leases the Kubernetes
+                  API endpoint's address from. Exactly one of `vip_address` and `vip_pool_id` is set; the
+                  leased address is shown by the load balancer in Morpheus.
+                validators:
+                - custom:
+                    imports:
+                    - path: github.com/hashicorp/terraform-plugin-framework-validators/int64validator
+                    schema_definition: int64validator.AtLeast(1)
+        # Node sources. Exactly one must be set.
+        - name: manual
+          single_nested:
+            computed_optional_required: required
+            description: >-
+              Deploy HKS onto existing (pre-provisioned) machines over SSH. Requires a layout with the
+              Manual provision type. SSH access, LVM, software RAID, and the data device are set on server.
+            attributes:
+            - name: master_hosts
+              set:
+                element_type:
+                  string: {}
+                computed_optional_required: required
+                description: "IP addresses of the existing master hosts. The count must match the layout: 1, or 3 for HA layouts."
+                validators:
+                - custom:
+                    imports:
+                    - path: github.com/hashicorp/terraform-plugin-framework-validators/setvalidator
+                    schema_definition: setvalidator.SizeAtLeast(1)
+                - custom:
+                    schema_definition: setvalidator.ValueStringsAre(networkAddressValidator{})
+            - name: worker_hosts
+              set:
+                element_type:
+                  string: {}
+                computed_optional_required: required
+                description: >-
+                  IP addresses of the existing worker hosts Terraform manages. At least the layout's worker
+                  count is required (3 for the standard and HA layouts, 1 for the Hybrid ones): Morpheus
+                  creates a cluster with that many and does not remove a worker below it. A host added here
+                  is added to the cluster in place; a host removed from here is drained and removed from the
+                  cluster; a host that disappears from the cluster is re-added. Workers are removed one at a time.
+                  A removal waits while the appliance is still draining or removing that worker, or a worker its
+                  history does not name as another, for about 15 minutes in all per worker, and is requested again once the
+                  appliance has finished without removing it or, after that time, every 3 minutes; if the
+                  cluster's history cannot be read, there is no wait and the removal is requested every 3 minutes.
+                  The apply fails after 5 requests for a worker.
+                  A worker the appliance has that is not listed here is left alone and reported in
+                  `worker_hosts_all` unless `remove_unmanaged_nodes` is set.
+                validators:
+                - custom:
+                    imports:
+                    - path: github.com/hashicorp/terraform-plugin-framework-validators/setvalidator
+                    schema_definition: setvalidator.SizeAtLeast(1)
+                - custom:
+                    schema_definition: setvalidator.ValueStringsAre(networkAddressValidator{})
+            - name: worker_hosts_all
+              set:
+                element_type:
+                  string: {}
+                computed_optional_required: computed
+                description: >-
+                  Every worker the appliance reports in the cluster, by IP address, whether or not it is in
+                  `worker_hosts`: a worker in `worker_hosts` under its configured address, any other under the
+                  address the appliance reports for it. Read from the appliance on every refresh and after every
+                  apply; a plan shows it with the workers `worker_hosts` removes and adds. A worker added to
+                  `worker_hosts` under an address other than the one it is already listed under here appears
+                  twice in that plan, under each address, and once after the next refresh.
+                plan_modifiers:
+                - custom:
+                    schema_definition: hksWorkerHostsAllPlan()
+    # Every host of an HVM 2.0 cluster as the appliance reports it; the
+    # counterpart of config_hks.manual.worker_hosts_all.
+    ssh_hosts_all:
+      set_nested:
+        computed_optional_required: computed
+        description: >-
+          Every host the appliance reports in an HVM 2.0 cluster, by IP address and name, whether or not it
+          is in `ssh_hosts`: a host in `ssh_hosts` under its configured address, any other under the address
+          the appliance reports for it. Read from the appliance on every refresh and after every apply, and
+          shown in a plan with the hosts `ssh_hosts` removes, adds and renames; unset for other cluster types.
+          A host added to `ssh_hosts` under an address other than the one it is already listed under here
+          appears twice in that plan, under each address, and once after the next refresh.
+        plan_modifiers:
+        - custom:
+            schema_definition: hvmHostsAllPlan()
+        nested_object:
+          attributes:
+          - name: ip
+            string:
+              computed_optional_required: computed
+              description: Host IP
+          - name: name
+            string:
+              computed_optional_required: computed
+              description: Host Name
+    # Membership of the cluster types this resource manages the members of
+    # (HKS clusters on Manual layouts, HVM 2.0 clusters): what happens to a
+    # node that is in the cluster on the appliance but not in the configuration.
+    remove_unmanaged_nodes:
+      bool:
+        computed_optional_required: computed_optional
+        default:
+          static: false
+        description: >-
+          Whether a node that joined the cluster outside Terraform, after it was created or imported, is
+          removed on apply. Off by default: such a node is left in place, listed in
+          `config_hks.manual.worker_hosts_all` or `server.ssh_hosts_all`, and named by a warning on every plan
+          while it is there. (Import records every node present as configured; this setting is about nodes
+          that join afterwards.)
+          On, the configured set is the whole membership, and the node is drained and removed from the
+          cluster on the next apply; an apply that would both add and remove workers is then refused,
+          because a configured host reporting a different address would look like one of each, so add
+          first and remove in a later apply. Applies to the cluster types whose members this resource
+          manages: HKS clusters on Manual layouts (`config_hks.manual.worker_hosts`) and HVM 2.0 clusters
+          (`server.ssh_hosts`, listed in `server.ssh_hosts_all`).
+    # Removing an HVM 2.0 host that still runs virtual machines: refused by
+    # default; with this set the host is put into maintenance mode, which
+    # migrates its virtual machines, and removed once it is empty.
+    evacuate_hosts_on_removal:
+      bool:
+        computed_optional_required: computed_optional
+        default:
+          static: false
+        description: >-
+          Whether a host of an HVM 2.0 cluster that still runs virtual machines is evacuated before it is
+          removed. Off by default: such a host is not removed and the apply fails. On, the host is put into
+          maintenance mode, which migrates its virtual machines (powered-off ones included) to the cluster's
+          other hosts, and it is removed once it is empty and Morpheus has recorded it in maintenance, within
+          30 minutes. Morpheus refuses maintenance mode for a host with a pinned virtual machine, for virtual
+          machines on local storage that are not shut down, or when the other hosts lack the capacity, and it
+          can give up after accepting the request, leaving maintenance mode again; either is reported with
+          Morpheus's message and nothing is removed. A host that is not empty when the wait ends is reported
+          with the state Morpheus shows for it; migrations already made stand. HKS workers are drained by
+          Morpheus's own worker removal and are not affected.
+    # The API reads lvmEnabled as the on/off string and the spec says so; the
+    # attribute stays a bool, as it has always been, and the mapping sends the string.
+    lvm_enabled:
+      bool:
+        computed_optional_required: computed_optional
+        default:
+          static: false
+        description: >-
+          Whether to put the cluster hosts' data volume on LVM. Off by default, which is also what the API
+          does when the setting is not sent; an imported cluster records it as off when it is not on. Unset
+          and off are the same setting: a change between them does not replace the cluster.
+    software_raid_enabled:
+      bool:
+        computed_optional_required: optional
+        description: Whether to enable software RAID on the cluster hosts. Used by HKS clusters on Manual layouts.
+        plan_modifiers:
+        - custom:
+            imports:
+            - path: github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier
+            schema_definition: boolplanmodifier.RequiresReplace()
     create_user:
       bool:
         computed_optional_required: computed_optional
@@ -175,6 +486,13 @@ cluster:
     - config.template_parameter: config_aks.template_parameters
     # template stuff
     - template-config: config
+    - template-config_external_kubernetes: config_external_kubernetes
+    - template-config_hks: config_hks
+    - template-ssh_hosts_all: server.ssh_hosts_all
+    - template-remove_unmanaged_nodes: remove_unmanaged_nodes
+    - template-evacuate_hosts_on_removal: evacuate_hosts_on_removal
+    - template-lvm_enabled: server.lvm_enabled # replaces the spec's on/off string with the bool
+    - template-software_raid_enabled: server.software_raid_enabled
     - template-create_user: config_hvm.create_user
     - template-cluster_type_code: cluster_type_code
     - template-service_plan_id: server.service_plan_id
@@ -228,6 +546,9 @@ cluster:
     - provision_complete
     - search_domains
     - server.labels
+    - lb_instances # the HKS API load balancer is config_hks.load_balancer
+    - server.software_raid # the template software_raid_enabled
+    - server.ssh_host # one host, as an add-worker call takes it; a cluster's hosts are config_hks.manual
     - servers
     - service_access
     - service_access_hash
@@ -267,7 +588,6 @@ cluster:
     - config_docker
     - config_eks
     - config_gke
-    - config_hks
     - config_hks_hvm
     - config_vsphere
     # MORPH-13426 cluster migration-concurrency fields: present in the API spec
@@ -286,10 +606,15 @@ cluster:
     - server.user_group
     - server.ssh_password # we have a write-only template
     - server.ssh_key_pair
-    - server.ssh_master_hosts # server.ssh_hosts should take care of this for now
-    - server.ssh_worker_hosts # server.ssh_hosts should take care of this for now
+    - server.ssh_master_hosts # HKS hosts are config_hks.manual.master_hosts
+    - server.ssh_worker_hosts # HKS hosts are config_hks.manual.worker_hosts
     - server.service_plan_options # don't support setting service plan options for now.
     - config_hvm.dynamic_placement_mode # replaced with template dynamic_placement (bool)
+    # Fields of the add-host request the API also binds, which the cluster does
+    # not need: the host's cloud is the cluster's (cloud_id), and a per-host
+    # description has no place on the cluster's shared server settings.
+    - server.cloud
+    - server.description
   overrides:
     id:
       computed_optional_required: computed
@@ -314,6 +639,13 @@ cluster:
     labels:
       description: Array of strings (keywords).
       computed_optional_required: optional
+    cpu_placement_mode:
+      description: >-
+        The cluster's CPU placement mode as the appliance reports it. Read only; an update keeps the
+        recorded value.
+      plan_modifiers:
+      - custom:
+          schema_definition: stateOnUpdate()
     visibility:
       computed_optional_required: computed_optional
     workflow_id:
@@ -323,7 +655,11 @@ cluster:
     # Server config blocks
     server:
       description: Configuration options for the cluster's workers.
-      requires_replace: true
+      # Any change replaces the cluster except ssh_hosts (reconciled in place on
+      # an HVM cluster, by its own plan modifier) and the computed ssh_hosts_all.
+      plan_modifiers:
+      - custom:
+          schema_definition: serverRequiresReplace()
     server.name:
       computed_optional_required: optional
       requires_replace: true
@@ -332,7 +668,24 @@ cluster:
       requires_replace: true
     server.ssh_hosts:
       computed_optional_required: optional
-      requires_replace: true
+      description: >-
+        The existing hosts to add to the cluster, by IP address and name, reached with `ssh_username` and
+        `ssh_password_wo` or `ssh_key_pair_id`. On an HVM 2.0 cluster (`config_hvm`) this is the set of
+        hypervisors Terraform manages and changes apply in place: a host added here is added to the cluster;
+        a host removed from here is removed from the cluster, the machine kept; a host that disappears from
+        the cluster is re-added; a host still running virtual machines is not removed. A host added to the
+        cluster outside Terraform is left alone and reported in `ssh_hosts_all` unless `remove_unmanaged_nodes`
+        is set. Import records every host of the cluster here, so a configuration that then lists fewer hosts
+        removes the others on its first apply, as any shortening of this list does; reach a no-change plan
+        after import before changing the list. On an SDN-enabled cluster each change is followed through: an added
+        host is waited for until the SDN plugin has registered it with the controller, and a removed host is
+        followed by a quiet period for the plugin to uninstall its dataplane (a removal offboards the host from
+        SDN and reverts its boot configuration). Membership does not change while a plugin operation is in
+        progress or a member is not registered: recover the host with the SDN plugin first. On other cluster
+        types a change replaces the cluster.
+      plan_modifiers:
+      - custom:
+          schema_definition: hvmHostsRequiresReplace()
     server.ssh_hosts.ip:
       computed_optional_required: required
     server.ssh_hosts.name:
@@ -359,8 +712,13 @@ cluster:
     server.network_interfaces:
       computed_optional_required: optional
     server.lvm_enabled:
-      computed_optional_required: optional
-      requires_replace: true
+      computed_optional_required: computed_optional
+      # Off and unset are the same setting (the API reads "on" only), so a state
+      # recorded before the default existed, or by an import, does not replace the
+      # cluster against a configuration that omits it or says false.
+      plan_modifiers:
+      - custom:
+          schema_definition: lvmEnabledRequiresReplace()
     server.data_device:
       computed_optional_required: optional
       requires_replace: true
@@ -369,6 +727,12 @@ cluster:
       requires_replace: true
     server.tags:
       computed_optional_required: optional
+      requires_replace: true
+
+    ### External Kubernetes
+    config_external_kubernetes:
+      requires_replace: true
+    config_external_kubernetes.api_url:
       requires_replace: true
 
     ### HVM

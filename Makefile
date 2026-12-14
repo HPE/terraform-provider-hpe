@@ -34,12 +34,16 @@ hooks:
 	@echo "pre-push hook enabled (core.hooksPath=.githooks)"
 
 linter:
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
 # The vendored Morpheus SDK (internal/sdk/{oapigen,legacy}) is generated /
 # hand-written third-party code that is not subject to the provider's lint
-# rules. It is still type-checked as a dependency, but excluded from the lint
-# target set (linting ~9k generated files is both wrong and prohibitively slow).
+# rules, so it is excluded from the lint *target* set: the linters only run on
+# the packages listed here. (The `paths:` exclusion in .golangci.yml filters
+# reported issues only; it does not reduce the analysis.) The SDK is still
+# compiled for export data and read as a dependency by the few fact-carrying
+# analyzers -- a few seconds on a cold cache, nothing when warm -- which is far
+# cheaper than linting ~4k generated files as targets.
 LINT_DIRS = $$(packages="$$(go list -f '{{.ImportPath}} {{.Dir}}' ./...)" && printf '%s\n' "$$packages" | awk 'NF && $$1 !~ /\/internal\/sdk(\/|$$)/ { print $$2 }' | tr '\n' ' ')
 
 # Fail the build when a generated framework *Value type is constructed without

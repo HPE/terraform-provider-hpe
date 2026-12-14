@@ -1,0 +1,8 @@
+data "hpe_morpheus_budget" "example" {
+  name = {{.Name}}
+}
+
+# The amounts and the spend recorded against them, per interval.
+output "budget_intervals" {
+  value = data.hpe_morpheus_budget.example.intervals
+}

@@ -69,3 +69,12 @@ func (r *Resource) Schema(
 
 	resp.Schema = s
 }
+
+var _ resource.ResourceWithConfigValidators = &Resource{}
+
+// ConfigValidators: a repository source needs a repository_id; on the other
+// sources one is ignored by Morpheus and reported as a warning
+// (taskscript.RepositorySourceValidator).
+func (r *Resource) ConfigValidators(context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{taskscript.RepositorySourceValidator{}}
+}

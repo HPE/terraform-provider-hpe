@@ -955,6 +955,19 @@ resources:
     delete:
       path: /api/cypher/{cypherPath}
       method: DELETE
+  cypher_secret:
+    create:
+      path: /api/cypher/{cypherPath}
+      method: POST
+    read:
+      path: /api/cypher/{cypherPath}
+      method: GET
+    update:
+      path: /api/cypher/{cypherPath}
+      method: POST
+    delete:
+      path: /api/cypher/{cypherPath}
+      method: DELETE
   deployment:
     create:
       path: /api/deployments
@@ -1844,6 +1857,10 @@ data_sources:
     read:
       path: /api/instances/{id}
       method: GET
+  instances:
+    read:
+      path: /api/instances
+      method: GET
   workflow:
     read:
       path: /api/task-sets/{id}
@@ -1903,4 +1920,8 @@ data_sources:
   cluster_available_nics:
     read:
       path: /api/clusters/{clusterId}/available-nics
+      method: GET
+  setting_guidance:
+    read:
+      path: /api/guidance-settings
       method: GET

@@ -1,214 +1,313 @@
-# v2.3.0 Release Notes
+# v2.4.0 Release Notes
 
 ## Support
 
-Bug fixes and features ship in the next release; upgrade to the latest version before reporting
-issues. Security fixes may be backported to the final release of the previous major version at the
-maintainers' discretion. This policy also applies to tfmigrator.
+Bug fixes and features ship in the next release; upgrade before reporting issues. Security fixes
+may be backported to the final release of the previous major version at the maintainers' discretion.
+This policy also applies to tfmigrator. HPE supports Morpheus functionality; OpsRamp support is
+best-effort. Earlier releases are in [HISTORY.md](./HISTORY.md).
 
-HPE Morpheus functionality is supported by HPE; HPE OpsRamp support is best-effort.
-Earlier releases are documented in [HISTORY.md](./HISTORY.md).
+## Breaking changes
 
-## Breaking changes and upgrade notes
+### Budget periods
 
-Write-only attributes require **Terraform 1.11 or later, or OpenTofu 1.11 or later**.
+`hpe_morpheus_budget` requires either `year` or both `start_date` and `end_date`, never all three.
+Previously, setting all three silently used `year`; it now fails at plan time.
 
-- **OpsRamp alert correlation:** `algorithm_correlation.alerts_time_window` is now a number.
-  Change `alerts_time_window = "30"` to `alerts_time_window = 30`. Existing state upgrades
-  automatically.
-- **OpsRamp policy targeting:** `organization_matching_type` accepts only `ALL` and `INCLUDE`
-  on alert correlation, escalation, prediction and first-response policies. Replace `EXCLUDE`
-  with `ALL`, or `INCLUDE` with an explicit `included_clients` list.
-- **Appliance settings:** `smtp_password`, `proxy_password` and `currency_provider_api_key`
-  keep their names but become write-only. Existing state upgrades automatically; the first plan
-  shows one `write_only_revision` update to re-send configured credentials.
-  `stats_retainment_period` now takes effect and accepts only 30, 60 or 90.
-- **Backup settings:** `default_backup_storage_bucket_id` and `default_backup_schedule_id`
-  now take effect instead of being silently ignored (MORPH-20485). Retention must be at least 1;
-  previously accepted zero and negative values are rejected.
-- **Integration secrets:** the first apply after upgrading or importing re-sends configured
-  secrets once to establish change tracking. Subsequent plans are clean (MORPH-20064).
+- **Keep the current period:** remove the dates. This plans no change.
+- **Use a custom period:** remove `year`. The next apply changes the period to the dates supplied.
+  Use valid `YYYY-MM-DD` dates spanning exactly 1, 2 or 3 whole years, from the first day of a month
+  to the last day of a month. Validation applies even without `costs`.
+- **Specify a period:** omitting both forms now fails at plan time instead of during apply.
 
 ## Deprecations
 
-Scheduled for removal in **2.6**:
+For the `hpe_morpheus_images` data source, replace `labels` with `labels_set` and `all_labels` with
+`all_labels_set`. The new string sets support multiple labels: `labels_set` matches any supplied
+label; `all_labels_set` requires all of them. The old single strings still work with a deprecation
+warning but will be removed in a future release. Each old argument conflicts with its replacement.
+Changing `labels = "gold"` to `labels_set = ["gold"]` plans no change.
 
-- `hpe_morpheus_setting_backup.retention_days`: use `retention_count`. The value counts successful
-  backups, not days. Renaming the argument with the same value plans no change; do not set both.
-- `hpe_morpheus_network_pool.ip_ranges`: use `ip_address_ranges` to manage every range in a pool.
-  Migrating the same values plans no change (MORPH-15713).
-- `hpe_morpheus_network_router_nat` data source: `action` and `firewall` are always null because
-  the API does not return them. The resource is unaffected (MORPH-14596).
+## New actions and data sources
 
-Also deprecated:
+### Cloud and integration refresh actions (MORPH-21069)
 
-- `hpe_morpheus_network`: replace `subnet_ip_server_id` in `config_nsxt` and `config_nsx_cloud`
-  with `subnet_ip_server_path`. NSX-T DHCP profiles require a policy path, not a numeric ID.
-  The arguments conflict and are both write-only; no state migration is required.
+Requires **Terraform 1.14 or later**. Both actions run a sync outside Morpheus's normal schedule
+and, by default, wait for completion, report progress and fail if the sync fails. Cloud `daily`
+and `costing` modes return once queued; they do not wait for the background job's outcome.
 
-## New resources and data sources
+- `hpe_morpheus_cloud_refresh`: sync a cloud's inventory using `cloud_id`, or queue its `daily`
+  inventory or `costing` invoice job with `mode`. Costing also accepts `period` and `rebuild`.
+- `hpe_morpheus_integration_refresh`: sync an `integration_id`, such as a Git repository's commits
+  or an automation server's inventory.
 
-### Appliance setup (MORPH-20057)
+Run `terraform apply -invoke=action.<type>.<name>` or use `lifecycle.action_trigger` on a resource,
+including older provider resources. Triggers respond to changes in that resource, not the objects
+it references. See the *Actions* guide.
 
-`hpe_morpheus_appliance_setup` initialises a new appliance, creating its master tenant and first
-administrator, with an optional licence. Credentials are write-only. It waits for the API to start
-(default create timeout: 40 minutes), adopts an already initialised appliance and supports import
-by appliance URL. Destroy leaves the appliance unchanged.
+### `hpe_morpheus_guidance_recommendations` (MORPH-21064)
 
-### Hosts (MORPH-13976)
+Lists savings and utilisation recommendations: shutdown, resize, host/datastore capacity, host
+balancing, reservations and orphaned resources, using the thresholds managed by
+`hpe_morpheus_setting_guidance`.
 
-- `hpe_morpheus_host`: manage virtual and physical hosts, including bare metal, hypervisors and
-  Kubernetes nodes, with typed BMaaS configuration or a free-form `config` map. Import by numeric ID.
-- `hpe_morpheus_host` and `hpe_morpheus_hosts` data sources: find hosts by ID/name or list them
-  with cloud, group and type filters. Existing compute-server data sources remain unchanged.
-- `hpe_morpheus_host_power_state`: turn a host on or off without managing the host resource.
+- Reads every page or fails rather than returning partial results. Community-licensed appliances
+  serve only the first page, which can prevent a complete read.
+- Filters `type`, `severity` and `state` on the appliance; filters `cloud_id` after reading.
+  The default state is open; `processed`, `ignored` and `any` select other states.
+- Returns a stable ID-ordered list with type, severity, state, proposed action, estimated saving,
+  currency, resource and cloud.
 
-**Deletion warning:** `delete_options.remove_resources = true` can wipe bare-metal disks.
-Unset delete flags use Morpheus defaults; review the resource documentation before destroying hosts.
+The guidance-settings resource documentation also clarifies that destroy only forgets Terraform
+state: appliance thresholds remain unchanged because the API cannot reset them.
 
-### Virtual switches (MORPH-17745)
+### `hpe_morpheus_instances`
 
-Requires **Morpheus 9.1.0 and HVM cluster layout 2.0**.
+Discovers instances by criteria for use in other resources or `for_each`. Results follow the names
+and nesting of `hpe_morpheus_instance`, covering identity, status, placement (cloud/group/cluster),
+type, layout, plan, owner, labels, tags and server/container IDs. They exclude per-container detail,
+interfaces, volumes, controllers, environment variables and configuration.
 
-- `hpe_morpheus_virtual_switch`: manage per-cluster switches, traffic segments and host uplinks.
-  Operations wait for appliance completion; unsupported changes are rejected at plan time.
-  Changes to `base_type`, segment `traffic_type` or segment `mtu` replace the switch.
-- `hpe_morpheus_virtual_switch` and `hpe_morpheus_virtual_switches` data sources: find or list
-  a cluster's switches.
-- `hpe_morpheus_cluster_available_nics`: discover spare host NICs for uplinks.
+- **Server-side filters:** `instance_id`, `uuid`, `cloud_id`, `group_id`, `plan_id`, `server_id`,
+  `parent_server_id`, `container_id`, `instance_type`, `instance_category`, `plan_code`, `plan_name`,
+  `status`, `environment`, `agent_installed`, `created_by_id`, `phrase`, `description`, `last_updated`,
+  and the `expire_*` / `shutdown_*` ranges. `labels` matches any supplied label; `all_labels` requires
+  all. `show_deleted`, `deleted`, `instance_level`, `include_system`, `include_tenants` and `tenant_id`
+  control the scope of the read.
+- **Client-side regex filters:** `filter` blocks match `name`, `display_name`, `description`,
+  `status`, `environment`, `host_name`, `uuid`, instance type, layout, plan, cloud, group, cluster,
+  tenant or creator. These filters generally download all server matches on each refresh. A single
+  `name` regex beginning with a literal narrows the server read unless `phrase` is explicitly set.
+- **Unordered results:** `instances` is a set because server paging uses a non-unique key.
+  Use `one()` when exactly one match is expected.
 
-### Host profiles (MORPH-17747)
+Unlike the singular data source's API-backed `name` lookup, which matches the display name when
+present, regex filters on `name` or `display_name` can find instances whose two names differ.
 
-Requires **Morpheus 9.1.0**.
+### `hpe_morpheus_setting_guidance`
 
-- `hpe_morpheus_host_profile`: manage storage, system and baseline package settings through typed
-  configuration blocks. The built-in default profile cannot be updated or deleted.
-- `hpe_morpheus_host_profile` and `hpe_morpheus_host_profiles` data sources: read or list profiles.
-- `hpe_morpheus_host_profile_compliance`: read compliance for a cluster or individual host.
-- `hpe_morpheus_cluster.host_profile_id`: attach or detach a profile without replacing the cluster.
-  Do not configure NTP both in the profile and in `config_hvm.ntp1`/`ntp2`.
-
-### IP reservations (MORPH-15704)
-
-`hpe_morpheus_network_pool_ip` reserves a specific or automatically allocated IP address from a pool;
-destroy releases it. Import using `<network_pool_id>:<id>`. Its data source finds reservations by ID,
-IP address or hostname. Supports built-in Morpheus and Infoblox-backed pools.
-
-### Software-defined networking (MORPH-12796)
-
-Adds HPE VM Essentials SDN support using the HPE Morpheus SDN plugin and Juniper CN2:
-
-- `hpe_morpheus_network_server`: register controller integrations, including `config_juniper_sdn`.
-- `hpe_morpheus_network_floating_ip`: allocate and release floating IPs. Singular and plural data
-  sources read them by ID/address or filters; plural lookups include every page.
-- `hpe_morpheus_network`: create `juniperSdn` networks and expose their controller `unique_id`.
-  Changes to SDN networks require replacement.
-- `hpe_morpheus_network_router`: configure SDN logical and BGP routers using `config_juniper_sdn`
-  and `config_juniper_bgp`. BGP passwords are write-only. Renaming an SDN router replaces it.
-- `hpe_morpheus_load_balancer`: configure SDN load balancers with `config_juniper_sdn`.
-- `hpe_morpheus_load_balancer_monitor`: configure HTTP health checks through `config.http_*`.
-  Removed fields or blocks clear the corresponding settings (MORPH-21017).
-
-See `examples/e2e/morpheus-sdn-hvm`. Floating-IP attachment and SDN security groups are not included.
-
-### Cluster layout discovery (MORPH-17748)
-
-`hpe_morpheus_cluster_layouts` lists all layouts with regex filters for name, code, cluster version,
-compute version and provision type. Use an anchored version filter and `one()` to require a single
-match. The cluster-layout resource also exposes read-only `cluster_version`; custom layouts cannot
-set it through the API.
-
-## New function
-
-`provider::hpe::morpheus_sha512_crypt(password, salt, rounds)` produces deterministic Linux password
-hashes for cloud-init without an external command or appliance connection (MORPH-20062).
-Requires **Terraform 1.8 or later**. Salt and rounds are explicit; hashes may remain in Terraform
-state even when marked sensitive. A compatibility round count is not a security recommendation.
+Reads guidance thresholds for shutdown and CPU/memory right-sizing without managing them. This
+singleton takes no arguments and exposes the resource's eight threshold attributes as read-only,
+preserving null values. Reading requires the same *Guidance Settings* role permission as writing.
 
 ## Improvements
 
-- **Local image uploads:** `hpe_morpheus_image` accepts `file_path` and optional `file_sha256`
-  instead of `url`, updating files without replacing the image ID (MORPH-20059). Removing
-  `file_path` stops management without deleting content. File management removes other files;
-  replacing a same-name file deletes it before upload, so failure can leave no usable image.
-  Remote drift checks compare filename and size, not checksums.
-- **HVM host placement:** instance `config_hvm.placement_strategy` (`auto`, `failover`, `pinned`)
-  and `preferred_host_id` control host preference and migration (MORPH-15716). Set `auto` to release
-  a preference; omitting the attributes does not clear it. Pins outrank affinity rules. Migration
-  waits for completion, but running VMs on local storage must be powered off before moving.
-- **Local storage buckets:** `base_path` enables `provider_type = "local"`; path updates do not
-  move existing files. `default_virtual_image_target` selects the default image store, and
-  omitting it preserves the current setting. Omitted `bucket_name` values no longer cause drift
-  for local/NFS buckets (MORPH-20058).
-- **HVM cluster networking:** layout 2.0 supports virtual-switch, DNS, NTP and proxy settings.
-  `virt_switch_name` changes replace the cluster; other settings update in place through Morpheus's
-  daily reconciliation. Clearing a value does not itself undo it on hosts (MORPH-17748).
-- **HVM networks:** standard, private and data networks can reference virtual switches. Data-network
-  creation waits for the segment's host interface; switch updates preserve segment IDs to avoid
-  unnecessary network replacements (MORPH-18378).
-- **Network pool ranges:** `ip_address_ranges` manages every range by ID, preserving reservations
-  during address changes. Removing a range deletes it; failures identify the affected range.
-  Legacy `ip_ranges` updates are refused on multi-range pools to prevent data loss (MORPH-15713).
-- **Appliance settings:** automatic state upgrade, write-only credentials, in-place registration
-  changes and additional password-policy, session, retention, Twilio and sync settings. Only changed
-  settings are sent; omitted settings keep their appliance values. External credential changes are
-  detected where Morpheus reports a hash; Twilio tokens have no such drift detection.
-- **Backup settings:** automatic state upgrade, `retention_count`, changed-settings-only updates
-  and explicit errors when Morpheus rejects or ignores a value. `backup_appliance = true` requires
-  the master tenant.
-- **OpsRamp:** policies gain `included_clients` targeting; clients gain log/trace monitoring and
-  accept additional addon names; service maps gain validated `metric_criteria` for critical alerts.
+### Clusters: external Kubernetes registration (MORPH-20060)
 
-## Resolved issues
+`hpe_morpheus_cluster.config_external_kubernetes` registers an existing Kubernetes cluster using
+cluster type `external-kubernetes-cluster` and a layout with provision type `external`.
 
-### State and secrets
+- Set `api_url` and a bearer token (`api_token_wo`) and/or kubeconfig (`service_access_wo`). The
+  credentials are write-only, requiring **Terraform 1.11 or OpenTofu 1.11 or later**, and never enter
+  state or plan output through this block.
+- Import by numeric cluster ID restores the URL and service plan, not credentials. Secrets supplied
+  through generic `config` still enter state; use the typed block instead. The v2.3.0 credential
+  protection (MORPH-19991) excludes API credential keys from data-source reads and warns about
+  credentials in previously imported state; it does not sanitize historical state versions.
+  Import without credential digests assumes configured credentials are already applied until an
+  update records them. To detect differences immediately, import with digests of the credentials
+  already registered, using the syntax in the cluster resource documentation.
+- Changing the block replaces the registration: Morpheus cannot update its endpoint or credentials.
+  External credential changes produce a warning on the next plan, detected by digest, not value.
+- Destroy only unregisters the cluster. Kubernetes and its workloads remain running.
 
-- **Instance tags:** `tags` manages only configured tags; new `tags_all` reports every tag.
-  Morpheus-added tags no longer fail applies or cause drift, and updates preserve unmanaged tags.
-  Import populates only `tags_all`; changed or removed managed tags still appear as drift
-  (MORPH-20973).
-- **Cluster credentials:** resource imports and data-source reads exclude tokens, kubeconfigs and
-  other credential keys from `config`. Previously imported credentials require removing the
-  resource from state and re-importing it; user-configured secrets in free-form `config` are still
-  stored in state (MORPH-19991).
-- **Integration secrets:** Ansible Tower, Ansible, Git, ServiceNow, Puppet, Chef and vRO integrations
-  no longer show perpetual password/token/key diffs. Computed hash attributes detect external
-  changes; configured secrets remain in state (MORPH-20064).
-- **Resource pool groups:** the owning tenant no longer causes perpetual `tenant_ids` drift;
-  explicitly configured owners and changes to shared tenants remain tracked (MORPH-8207).
-- **Terraform blueprints:** HCL, JSON and repository sources now report empty `spec_template_ids`
-  instead of leaving them unknown and planning an update on every run.
-- **Load balancers:** importing an NSX-T or SDN load balancer without `type_code` no longer plans
-  replacement; the type is inferred or read back.
+### Clusters: HVM 2.0 in-place host management (MORPH-20612)
 
-### Operations and lookups
+For HVM 2.0 **Manual-layout clusters with `config_hvm` configured**,
+`hpe_morpheus_cluster.server.ssh_hosts` now manages hosts **in place** rather than replacing the
+cluster. Other cluster types, or switching to generic `config`, retain host-change replacement.
 
-- **Instance power state:** stop/start now powers the underlying servers off/on and waits for their
-  power state, rather than trusting the instance's service status. Suspend is unchanged.
-- **Delete polling:** clusters, images, tasks, plugins and OS types retry transient connection and
-  HTTP 5xx errors. Six consecutive failures end the operation; authentication refusals and
-  certificate errors still fail immediately.
-- **Datastores:** failed creates explain unresolved resource-pool/storage-server IDs. BMaaS
-  validation accepts IDs supplied by data sources, and the example resolves IDs by name.
-- **Service plans:** removing `max_disks` clears the limit rather than retaining it or imposing
-  a zero-disk limit (MORPH-17990, MORPH-18341).
-- **Compute-server lookups:** appliances with external Kubernetes clusters no longer fail because
-  of non-standard statistics timestamps.
-- **Network-server lookups:** hidden cluster network servers resolve by name or ID (MORPH-20649).
-- **Affinity groups:** groups can be created with members on Morpheus 9.1. Empty creates are rejected
-  at plan time; member-managed groups can be bootstrapped with `servers`, then omit it. Destroying
-  the last member leaves it in place with a warning so group teardown can finish
-  (MORPH-20061, MORPH-20083). Do not manage membership through both `servers` and member resources.
+- **Add, remove and rename:** new entries convert existing machines into hypervisors through Add
+  Worker, using the cluster's SSH settings, service plan and `config_hvm`. Removal unregisters the
+  host from the cluster and Morpheus but keeps the machine; changing `name` renames it. Managed hosts
+  removed outside Terraform are added back.
+- **Import:** import existing Manual clusters by ID, recovering host membership and shared bootstrap
+  settings without passwords. Inconsistent per-host settings are rejected rather than guessed;
+  an unchanged imported configuration does not replace the cluster.
+- **Unmanaged hosts:** external additions remain in place, appear in `server.ssh_hosts_all` and
+  trigger a warning on every plan. `remove_unmanaged_nodes` makes the configured set authoritative
+  and rejects applies that both add and remove hosts. Removing the entire managed-host
+  configuration is also rejected.
+- **Safe removal:** requires a master-tenant user assigned only the built-in System Admin role,
+  full inventory access, complete host/child-VM listings and unambiguous server identity. Underlying
+  resources are preserved; removal waits for the specific server record to disappear. All guests,
+  including powered-off VMs, must leave. `evacuate_hosts_on_removal` (default off) uses maintenance
+  and migration to empty the host. Failed evacuation keeps the host but does not undo migrations;
+  removing the last host is refused.
+- **SDN:** additions wait for plugin registration with the controller. A pre-flight alarm or timeout
+  fails the apply, leaving the host for plugin recovery. Removals allow a quiet period for plugin
+  offboarding. Membership changes are blocked during plugin operations or while members are
+  unregistered.
 
-## Documentation and testing
+Failed provisioning diagnostics link to authenticated appliance history, not potentially sensitive
+script output. The new *HVM 2.0 Clusters: Create, Adopt and Manage Hosts* guide covers preparation,
+adoption, scaling, SDN and refusal messages; `hpe_morpheus_host` guidance for `mvm` points here.
 
-- Corrected service-plan IDs/price-set descriptions and image data-source memory/disk units (GB).
-  Clarified licence-key and plugin guidance without changing behaviour.
-- Added Git, Ansible, Active Directory and SAML acceptance coverage; replaced appliance-specific
-  test IDs with configurable fixtures. Instance power-state tests now provision their own VM.
-- Unit-test runs now include every package; refreshed the bundled Morpheus SDK.
+### Clusters: HKS on existing machines (MORPH-21288)
+
+`hpe_morpheus_cluster.config_hks` creates HPE Kubernetes Service clusters over SSH using existing
+masters and workers by IP address. It supports **Manual** standard, HA, Hybrid and Hybrid HA layouts.
+
+- Configure pod/service CIDRs, registry integration, an air-gap image server and the API load
+  balancer required by Hybrid HA. The layout determines master/worker counts and supported options,
+  validated at plan time. Configure SSH, LVM, the data device and new `server.software_raid_enabled`
+  on `server`. Destroy keeps the machines.
+- Changing `config_hks.manual.worker_hosts` adds/removes workers **in place**; other changes to the
+  block replace the cluster. Workers join before any removals; departing workers are cordoned and
+  drained first.
+- External workers remain in place, appear in `worker_hosts_all` and trigger a warning on every
+  plan. `remove_unmanaged_nodes` (default `false`) instead plans and applies their removal, making
+  configured membership authoritative. It rejects simultaneous additions and removals to avoid
+  mistaking a configured host's alternative address for two different hosts.
+
+### Clusters: clearer host plans
+
+`worker_hosts_all` (HKS) and `server.ssh_hosts_all` (HVM 2.0) now show planned additions, removals and
+renames instead of making the whole list unknown. Unrelated updates leave the lists unchanged;
+`cpu_placement_mode` is read from the appliance rather than becoming unknown.
+
+If membership changes outside Terraform between plan and apply, apply records the planned list
+with a warning; the next refresh exposes the drift. Configured membership mismatches remain errors.
+Unknown host addresses defer membership checks and leave the list unknown; HKS previously rejected
+these plans. Host identity checks account for alternative addresses.
+
+### Cypher secrets: object mode and write-only values (MORPH-21043, MORPH-21127)
+
+`hpe_morpheus_cypher_secret` and its data source move to the plugin framework. Existing `key`,
+`value`, `ttl` and `id` state loads unchanged, without manual migration or replacement.
+
+- **Object mode:** `value_json` stores each JSON object field as a separate secret entry. The data
+  source reads it as `value_json`; key order and whitespace differences do not cause updates.
+- **Write-only values:** `value_wo` and `value_json_wo` never enter state. Set exactly one of the four
+  value attributes. A private SHA-256 digest detects configuration changes and external drift;
+  either plans an in-place write of the configured value. `write_only_revision` records writes.
+- **Import:** use the secret key to populate `value` or `value_json` in state; matching configuration
+  plans no change. A write-only configuration adopts the secret with one write, or use
+  `<key>#value_wo=<sha256 hex>` (string) or `<key>#value_json_wo=<sha256 hex>` (object) with the
+  configured value's digest to keep it out of state from import.
+- **Updates and errors:** value and `ttl` changes now update in place instead of destroying and
+  recreating the secret. A 404 during read-back after writing reports the path as an error instead
+  of losing root state and causing an inconsistent-result failure that required manual cleanup.
+  Deleted secrets and expired leases are still recreated on the next apply.
+
+`hpe_morpheus_cypher_tfvars` is unchanged.
+
+### Budgets: amounts, forecasts and custom periods (MORPH-21061, MORPH-21060, MORPH-21062)
+
+- **Amounts:** `hpe_morpheus_budget.costs` takes decimal amounts in interval order: one per year for
+  `interval = "year"`, four per year for `quarter`, twelve per year for `month`. Plan validation
+  requires one amount per interval; a single value is not spread across intervals. Amounts use the account's
+  currency; `currency`, `total_cost` and `average_cost` are computed.
+- **Clearing amounts:** creating without `costs` sets no amounts. Removing it later preserves
+  existing amounts; set explicit zeros to clear them.
+- **Forecasts:** `forecast_type_id` selects a model; removing a managed value clears it. Imported or
+  pre-upgrade models are preserved when configuration omits it. Import with a configured model
+  plans one in-place update to record that configuration: matching values change no settings,
+  differing values are applied, and later removal can clear the model.
+- **Custom periods:** `start_date` and `end_date` are now sent and read back rather than silently
+  ignored. See [Budget periods](#budget-periods) for validation and migration requirements.
+- **Data source:** `hpe_morpheus_budget` moves to the plugin framework and returns scope, period,
+  interval, amounts, forecast model, currency, totals and per-interval budgeted/spent `intervals`.
+  Spent amounts preserve decimals.
+
+### Prices and financial lookups (MORPH-21063)
+
+`hpe_morpheus_price` and `hpe_morpheus_price_set` data sources move to the plugin framework and
+support lookup by `id`, `name` or `code`, returning more than the former identity-only fields:
+
+- **Prices:** type, unit, amount, custom amount, markup, cost, currency, charging rule, volume type,
+  datastore, platform and software.
+- **Price sets:** type, unit, cloud/resource-pool/tenant scope and member prices, including ownership
+  through `tenant_id`.
+
+Budget, price and price-set name/code lookups read every page and report ambiguous matches with
+IDs. Price and price-set lookups prefer active records over deactivated duplicates; inactive-only
+matches are now found too. Missing numeric IDs now error instead of returning empty attributes.
+
+### Users and group integrations (MORPH-21066, MORPH-21067)
+
+- `hpe_morpheus_user.enabled` disables/re-enables accounts in place. It has no default: new users
+  are enabled, but existing or imported disabled accounts stay disabled unless explicitly enabled.
+  Disabling the provider's own user is refused because Morpheus invalidates that user's tokens.
+- `hpe_morpheus_group` adds `dns_integration_id`, `cmdb_integration_id`,
+  `change_management_integration_id`, `service_registry_integration_id`,
+  `config_management_integration_id` and `cmdb_discovery`. Removing an integration ID clears it.
+  `cmdb_discovery` has no default and preserves the appliance setting unless configured. Integration
+  settings are sent only when one changes; unrelated updates leave appliance configuration alone.
+
+**Upgrade warning:** existing group integrations are read into state. Omitting their IDs from
+configuration plans to **remove** them; add the IDs before the first apply to preserve them.
+Changing or clearing `dns_integration_id` detaches only Microsoft DNS or Consul integrations.
+Other DNS types must be removed in Morpheus.
+
+### Service plans: visibility, permissions and settings (MORPH-21065)
+
+`hpe_morpheus_service_plan` adds:
+
+- `visibility`: `public` (default) or `private`; sub-tenant-created plans are always private.
+  `tenant_ids` grants access to private plans; removing it clears those grants. The provider's own
+  tenant always has access and is not listed. Only the master tenant can set `tenant_ids`;
+  other tenants cannot read them and are rejected at plan time.
+- `resource_permissions`: provisioning/reconfiguration access through `all = true` or `group_ids`.
+  Omitting the block on create allows all groups. Within a configured block, `all` defaults to false
+  and `group_ids` to none; an empty block allows no groups. Removing the block preserves permissions.
+- `region_code` (cleared when removed), `max_gpus` and `custom_max_data_storage`. Imported or
+  pre-upgrade region/customizable-volume settings are preserved when omitted.
+- `last_updated`: computed appliance update time, shown as known after apply during updates.
+- `editable`: create-only; changing it replaces the plan. With `editable = false`, the provider
+  rejects changes Morpheus would ignore and identifies the locked attributes.
+
+**After import or upgrade:** configuring `region_code`, `tenant_ids`, `max_disks` or `price_set_ids`
+plans one in-place update to record managed values. Matching values are re-sent without changing
+settings; differences are applied. Later removal then clears them, instead of silently retaining
+values or tenant access.
+
+### Image lookup
+
+`hpe_morpheus_image` name lookups now consider all images, not just user uploads. Use `filter_type`
+with `User` (previous behaviour), `Synced` or `System` to narrow results; it is ignored with `id`.
+Ambiguous-name errors list matching IDs so you can choose a type or look up by ID.
+
+## Bug fixes
+
+- **Slow HKS worker removal:** instead of re-queuing every three minutes during a drain, the provider
+  checks cluster history and waits about 15 minutes per worker. It adopts removals already running
+  when apply starts and retries only after an attempt finishes without removing the worker. After
+  exhausting attempts, the error includes the worker's last removal step.
+- **Cluster LVM:** `server.lvm_enabled = true` now works for every cluster type, including
+  single-volume hosts. The API receives `on`; the Terraform attribute remains boolean.
+- **Service-plan memory ranges (MORPH-21130):** `config_ranges.min_memory` and `max_memory` stay in
+  bytes, but requests now convert to the appliance version's expected `memory_size_type` unit.
+  This fixes Morpheus 9.1 inconsistent-result failures caused by multiplying byte values by 1 MiB.
+  Reads remain in bytes; values not whole in the selected unit are rejected because 9.1 cannot
+  store them.
+- **Cloud empty strings (MORPH-21042):** configured `""` values for configuration-map attributes
+  such as `appliance_url`, `data_center_name`, `external_id` and `keyboard_layout` stay `""` on read.
+  Omitted values remain null, preventing inconsistent-result errors on create/update.
+- **Service-plan empty ranges (MORPH-21044):** an all-empty `config.ranges` object left by a UI edit
+  reads as null when `config_ranges` is absent, preventing apply errors and unresolvable diffs.
+  Non-empty ranges are unchanged; explicitly configured blocks remain blocks even if all members
+  are null.
+- **Script-task Git repositories (MORPH-21045):** `hpe_morpheus_task_shell_script` and
+  `hpe_morpheus_task_powershell_script` require `repository_id` for `source_type = "repository"` at
+  plan time. Before create/update, unknown repositories produce available-repository guidance or
+  a prompt to add a Git integration, rather than a bare HTTP 500. If listing repositories is
+  inaccessible, validation is skipped with a warning. Other source types still ignore
+  `repository_id`, now with a warning. Use a Git integration's repository ID, not its integration ID.
+
+## Documentation and dependencies
+
+- Added a scheduled-email-report guide: a script task produces a report, an email task receives
+  its output through operational-workflow task results, and a job runs it on an execute schedule.
+- Affinity-group docs (`hpe_morpheus_cloud_affinity_group`, `hpe_morpheus_cluster_affinity_group`)
+  clarify that omitted `affinity_type` uses `KEEP_SEPARATE`; set `KEEP_TOGETHER` explicitly.
+- The Cypher object-mode example now reads its password from a sensitive variable.
+- Updated `terraform-plugin-sdk/v2` to 2.41.1, `hcl/v2` to 2.25.0 and `golang.org/x/text` to 0.44.0;
+  refreshed the bundled Morpheus SDK.
 
 ## Known issues
+
+Carried forward from v2.3.0; not independently revalidated for this release.
 
 - On Morpheus 9.1, renaming and deleting a VMware cloud affinity group can leave its DRS rule behind.
   Avoid renaming groups that will be destroyed (MORPH-20098, fixed in Morpheus 9.2).

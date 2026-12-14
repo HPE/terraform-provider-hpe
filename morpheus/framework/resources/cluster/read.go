@@ -12,7 +12,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 
 	sdk "github.com/HPE/terraform-provider-hpe/internal/sdk/oapigen"
@@ -53,7 +55,7 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		return
 	}
 
-	state, found, diag := getClusterAsState(ctx, data.Id.ValueInt64(), client, data)
+	state, read, found, diag := getClusterAsState(ctx, data.Id.ValueInt64(), client, data, true)
 	if resp.Diagnostics.Append(diag...); resp.Diagnostics.HasError() {
 		return
 	}
@@ -65,6 +67,12 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		resp.State.RemoveResource(ctx)
 
 		return
+	}
+
+	// Managed HVM hosts that left the cluster since the last refresh are
+	// recorded for the next membership change (see settleHVMDepartures).
+	if usesHVMHosts(data) {
+		resp.Diagnostics.Append(noteHVMDepartures(ctx, resp.Private, read.departed)...)
 	}
 
 	// Appliance-side drift detection: compare the current per-host
@@ -87,8 +95,24 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 	//   - The baseline does not parse as a per-host map: it can never be
 	//     compared, so re-baseline it rather than warn on every read.
 	//   - Otherwise: compare (wo.CheckDrift).
-	observedIDs, haveBaseline, unknownIDs := observedHostIDs(ctx, resp.Private)
-	if haveBaseline {
+	//
+	// An external Kubernetes registration has no hosts; its credentials are
+	// echoed back in the cluster GET's config map, so that digest is compared
+	// directly (see external_kubernetes.go).
+	switch {
+	case hasExternalKubernetesConfig(state):
+		drifted, ddiags := wo.CheckDrift(ctx, resp.Private, newExternalKubernetesDigest(read.apiConfig))
+		resp.Diagnostics.Append(ddiags...)
+		if len(drifted) > 0 {
+			tflog.Info(ctx, "cluster: write-only secret changed on the appliance",
+				map[string]any{"cluster": data.Id.ValueInt64(), "attributes": drifted})
+		}
+	default:
+		observedIDs, haveBaseline, unknownIDs := observedHostIDs(ctx, resp.Private)
+		if !haveBaseline {
+			break
+		}
+
 		digest := clusterHostHashes(ctx, client, data.Id.ValueInt64())
 
 		switch {
@@ -126,20 +150,38 @@ func (r *Resource) Read(ctx context.Context, req resource.ReadRequest, resp *res
 	)
 }
 
+// clusterRead is what getClusterAsState hands back alongside the state: the
+// pieces of the GET response the callers need that have no place in state.
+type clusterRead struct {
+	// apiConfig is the cluster's config map as the API returned it. For an
+	// external Kubernetes cluster it carries the registered credentials, which
+	// Read digests for drift detection and never copies into state.
+	apiConfig map[string]any
+	// departed names the managed HVM hosts a refresh found gone from the
+	// cluster, for Read to record (see noteHVMDepartures).
+	departed []string
+}
+
+// getClusterAsState reads the cluster into state. refresh is true from Read:
+// it is the only read that may record the appliance's membership of an HKS
+// cluster over the configured one (see readHKSConfig); after Create or Update
+// the configured attributes must come back as planned.
 func getClusterAsState(
 	ctx context.Context,
 	id int64,
 	client *sdk.APIClient,
 	plan ClusterModel,
-) (ClusterModel, bool, diag.Diagnostics) {
+	refresh bool,
+) (ClusterModel, clusterRead, bool, diag.Diagnostics) {
 	var state ClusterModel
+	var read clusterRead
 	var diags diag.Diagnostics
 
 	importing := plan.Name.IsNull()
 
 	clusterResp, httpResp, err := client.ClustersAPI.GetCluster(ctx, id).Execute()
 	if errfmt.IsNotFound(httpResp) {
-		return state, false, diags
+		return state, read, false, diags
 	}
 	if err != nil || httpResp.StatusCode != http.StatusOK {
 		diags.AddError(
@@ -147,7 +189,7 @@ func getClusterAsState(
 			fmt.Sprintf("cluster %d GET failed: ", id)+errfmt.ErrMsg(err, httpResp),
 		)
 
-		return state, false, diags
+		return state, read, false, diags
 	}
 
 	cluster := clusterResp.Cluster
@@ -157,11 +199,14 @@ func getClusterAsState(
 			fmt.Sprintf("cluster %d missing cluster in response", id),
 		)
 
-		return state, false, diags
+		return state, read, false, diags
 	}
+
+	read.apiConfig = cluster.Config
 
 	// top-level fields
 	state.Id = convert.Int64ToType(cluster.Id)
+	state.CpuPlacementMode = types.StringPointerValue(cluster.CpuPlacementMode.Get())
 
 	clusterTypeName := ""
 	if clusterType := cluster.Type.Get(); clusterType != nil && clusterType.Name != nil {
@@ -196,6 +241,19 @@ func getClusterAsState(
 	// timeout
 	state.Timeouts = plan.Timeouts
 
+	// remove_unmanaged_nodes and evacuate_hosts_on_removal are provider-side
+	// settings: carried from the plan.
+	state.RemoveUnmanagedNodes = plan.RemoveUnmanagedNodes
+	state.EvacuateHostsOnRemoval = plan.EvacuateHostsOnRemoval
+
+	// HKS: the bootstrap settings come from the plan, the workers from Morpheus.
+	configHKS, configDiags := readHKSConfig(ctx, client, id, plan, refresh)
+	diags.Append(configDiags...)
+	if diags.HasError() {
+		return state, read, false, diags
+	}
+	state.ConfigHks = configHKS
+
 	// handle different types of cluster configs...
 	switch {
 	case clusterTypeCodeFromName == clusterTypeCodeMVM &&
@@ -224,96 +282,7 @@ func getClusterAsState(
 
 		var configHvmVal ConfigHvmValue
 		if importing {
-
-			var computeInterfaceNameVal string
-			if v, ok := cluster.Config["computeInterfaceName"].(string); ok {
-				computeInterfaceNameVal = v
-			}
-
-			var storageInterfaceNameVal string
-			if v, ok := cluster.Config["storageInterfaceName"].(string); ok {
-				storageInterfaceNameVal = v
-			}
-
-			var overlayInterfaceNameVal string
-			if v, ok := cluster.Config["overlayInterfaceName"].(string); ok {
-				overlayInterfaceNameVal = v
-			}
-
-			var computeVlansVal string
-			if v, ok := cluster.Config["computeVlans"].(string); ok {
-				computeVlansVal = v
-			}
-
-			// HVM 2.0 network configuration, echoed back in the config map.
-			var virtSwitchNameVal string
-			if v, ok := cluster.Config["virtSwitchName"].(string); ok {
-				virtSwitchNameVal = v
-			}
-
-			var dns1Val string
-			if v, ok := cluster.Config["dns1"].(string); ok {
-				dns1Val = v
-			}
-
-			var dns2Val string
-			if v, ok := cluster.Config["dns2"].(string); ok {
-				dns2Val = v
-			}
-
-			var dns3Val string
-			if v, ok := cluster.Config["dns3"].(string); ok {
-				dns3Val = v
-			}
-
-			var searchDomainVal string
-			if v, ok := cluster.Config["searchDomain"].(string); ok {
-				searchDomainVal = v
-			}
-
-			var ntp1Val string
-			if v, ok := cluster.Config["ntp1"].(string); ok {
-				ntp1Val = v
-			}
-
-			var ntp2Val string
-			if v, ok := cluster.Config["ntp2"].(string); ok {
-				ntp2Val = v
-			}
-
-			var proxyVal string
-			if v, ok := cluster.Config["proxy"].(string); ok {
-				proxyVal = v
-			}
-
-			var noProxyVal string
-			if v, ok := cluster.Config["noProxy"].(string); ok {
-				noProxyVal = v
-			}
-
-			// read as many values as possible from API
-			configHvmVal, diags = NewConfigHvmValue(ConfigHvmValue{}.AttributeTypes(ctx), map[string]attr.Value{
-				// can't read createUser from config GET
-				"compute_interface_name": convert.StrToType(&computeInterfaceNameVal),
-				"storage_interface_name": convert.StrToType(&storageInterfaceNameVal),
-				"overlay_interface_name": convert.StrToType(&overlayInterfaceNameVal),
-				"compute_vlans":          convert.StrToType(&computeVlansVal),
-				// can't read vcpuPlacementMode from config GET
-				"dynamic_placement": convert.StringToBool(ctx, dynamicPlacementModeVal),
-				"cpu_arch":          convert.StrToType(&cpuArchVal),
-				"cpu_model":         convert.StrToType(&cpuModelVal),
-				"power_policy":      convert.StrToType(&powerPolicyVal),
-				"virt_switch_name":  convert.StrToType(&virtSwitchNameVal),
-				"dns1":              convert.StrToType(&dns1Val),
-				"dns2":              convert.StrToType(&dns2Val),
-				"dns3":              convert.StrToType(&dns3Val),
-				"search_domain":     convert.StrToType(&searchDomainVal),
-				"ntp1":              convert.StrToType(&ntp1Val),
-				"ntp2":              convert.StrToType(&ntp2Val),
-				"proxy":             convert.StrToType(&proxyVal),
-				"no_proxy":          convert.StrToType(&noProxyVal),
-			})
-
+			configHvmVal, diags = importHVMConfig(ctx, cluster.Config)
 		} else {
 			// Normal (non-import) read. Fields that the config GET does not
 			// echo back reliably -- create_user and vcpu_placement_mode are
@@ -321,9 +290,8 @@ func getClusterAsState(
 			// requires_replace so the planned value is authoritative -- are
 			// carried over from plan rather than re-derived from the API map.
 			// Only the import branch above, where there is no prior plan to
-			// trust, sources every field from the config map. Import is
-			// currently unsupported for this resource, so that branch is the
-			// exceptional path.
+			// trust, sources recoverable fields from the config map. Other
+			// creation inputs remain null until explicitly configured.
 			configHvmVal, diags = NewConfigHvmValue(ConfigHvmValue{}.AttributeTypes(ctx), map[string]attr.Value{
 				"create_user":            plan.ConfigHvm.CreateUser,
 				"compute_interface_name": plan.ConfigHvm.ComputeInterfaceName,
@@ -348,10 +316,33 @@ func getClusterAsState(
 		}
 
 		if diags.HasError() {
-			return state, false, diags
+			return state, read, false, diags
 		}
 
 		state.ConfigHvm = configHvmVal
+	// External Kubernetes registration: the API echoes the credentials back in
+	// the config map (MORPH-19991), so nothing from it is copied into state.
+	// api_url is requires_replace and the credentials are write-only, so the
+	// planned block is authoritative.
+	case clusterTypeCodeFromName == clusterTypeCodeExternalKubernetes && (importing || !plan.ConfigExternalKubernetes.IsNull()):
+		state.ConfigExternalKubernetes = plan.ConfigExternalKubernetes
+		if importing {
+			apiURL, _ := cluster.Config["apiUrl"].(string)
+			if apiURL == "" {
+				apiURL = state.ServiceUrl.ValueString()
+			}
+			configValue, configDiags := NewConfigExternalKubernetesValue(
+				ConfigExternalKubernetesValue{}.AttributeTypes(ctx), map[string]attr.Value{
+					"api_url":           types.StringValue(apiURL),
+					"api_token_wo":      types.StringNull(),
+					"service_access_wo": types.StringNull(),
+				})
+			diags.Append(configDiags...)
+			state.ConfigExternalKubernetes = configValue
+			if diags.HasError() {
+				return state, read, false, diags
+			}
+		}
 	// for importing to static blocks, handle generic config last
 	case !plan.Config.IsNull() || importing:
 		state.Config = basetypes.NewDynamicNull()
@@ -363,7 +354,7 @@ func getClusterAsState(
 				"cluster: generic config missing from API response",
 			)
 
-			return state, false, diags
+			return state, read, false, diags
 		}
 
 		// Set plan config to state if it's not null.
@@ -401,14 +392,61 @@ func getClusterAsState(
 
 	}
 
-	server, diags := buildReadClusterServer(ctx, plan)
-	if diags != nil {
-		diags.Append(diags...)
+	server, serverDiags := buildReadClusterServer(ctx, plan)
+	if importing && clusterTypeCodeFromName == clusterTypeCodeMVM {
+		server, serverDiags = importHVMServer(ctx, client, id)
+	}
+	diags.Append(serverDiags...)
+	if diags.HasError() {
+		return state, read, false, diags
+	}
 
-		return state, false, diags
+	// HVM: the hosts come from Morpheus (see hvm_hosts.go).
+	if !server.IsNull() && !importing {
+		server, read.departed, serverDiags = readHVMHostsIntoServer(ctx, client, id, plan, refresh, server)
+		diags.Append(serverDiags...)
+		if diags.HasError() {
+			return state, read, false, diags
+		}
 	}
 
 	state.Server = server
+	if importing && clusterTypeCodeFromName == clusterTypeCodeExternalKubernetes {
+		for _, host := range cluster.Servers {
+			if host.Id == nil {
+				continue
+			}
+			hostResponse, _, hostErr := client.HostsAPI.GetHost(ctx,
+				sdk.GetHostIdParameter{Int64: host.Id}).Execute()
+			if hostErr != nil {
+				diags.AddError(readOperation, "Could not read the external cluster's service plan: "+hostErr.Error())
+
+				return state, read, false, diags
+			}
+			if hostResponse == nil || hostResponse.Server == nil || hostResponse.Server.Plan == nil ||
+				hostResponse.Server.Plan.Id.Get() == nil {
+				continue
+			}
+			serverObject, objectDiags := NewServerValueNull().ToObjectValue(ctx)
+			diags.Append(objectDiags...)
+			serverAttributes := make(map[string]attr.Value)
+			for name, attributeType := range serverObject.AttributeTypes(ctx) {
+				value, valueErr := attributeType.ValueFromTerraform(ctx,
+					tftypes.NewValue(attributeType.TerraformType(ctx), nil))
+				if valueErr != nil {
+					diags.AddError(populateOperation, valueErr.Error())
+
+					return state, read, false, diags
+				}
+				serverAttributes[name] = value
+			}
+			serverAttributes["service_plan_id"] = convert.Int64ToType(hostResponse.Server.Plan.Id.Get())
+			state.Server, serverDiags = NewServerValue(serverObject.AttributeTypes(ctx), serverAttributes)
+			diags.Append(serverDiags...)
+
+			break
+		}
+	}
 
 	// labels
 	respLabels := cluster.Labels
@@ -419,7 +457,7 @@ func getClusterAsState(
 			"could not parse a slice of labels",
 		)
 
-		return state, false, diags
+		return state, read, false, diags
 	}
 
 	// Morpheus API may change the casing of the labels, to avoid Terraform
@@ -455,7 +493,7 @@ func getClusterAsState(
 	diags.Append(hpDiags...)
 	state.HostProfileId = hpState
 
-	return state, true, diags
+	return state, read, true, diags
 }
 
 func buildReadClusterServer(
@@ -464,9 +502,8 @@ func buildReadClusterServer(
 ) (ServerValue, diag.Diagnostics) {
 	importing := plan.Name.IsNull()
 
-	if importing {
-		// TODO: investigate which properties we can actually set from an import, if any.
-		return NewServerValue(ServerValue{}.AttributeTypes(ctx), map[string]attr.Value{})
+	if importing || plan.Server.IsNull() {
+		return NewServerValueNull(), nil
 	} else {
 		return NewServerValue(ServerValue{}.AttributeTypes(ctx), map[string]attr.Value{
 			// the requires replace properties...
@@ -479,10 +516,12 @@ func buildReadClusterServer(
 			"network_interfaces":       plan.Server.NetworkInterfaces,
 			"security_groups":          plan.Server.SecurityGroups,
 			"service_plan_id":          plan.Server.ServicePlanId,
+			"software_raid_enabled":    plan.Server.SoftwareRaidEnabled,
 			"ssh_port":                 plan.Server.SshPort,
 			"ssh_password_wo":          plan.Server.SshPasswordWo, // write-only
 			"ssh_password_wo_version":  plan.Server.SshPasswordWoVersion,
 			"ssh_hosts":                plan.Server.SshHosts,
+			"ssh_hosts_all":            types.SetNull(SshHostsAllValue{}.Type(ctx)),
 			"ssh_key_pair_id":          plan.Server.SshKeyPairId,
 			"ssh_username":             plan.Server.SshUsername,
 			"tags":                     plan.Server.Tags,

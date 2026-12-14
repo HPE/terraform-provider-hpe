@@ -1,0 +1,80 @@
+{
+  "layout": {
+    "id": 162,
+    "name": "HKS Kubernetes 1.35 Cluster on Ubuntu 24.04",
+    "code": "kubernetes-1.35-ubuntu-24.04-morpheus-amd64-single",
+    "groupType": {
+      "id": 1,
+      "code": "kubernetes-cluster",
+      "name": "Kubernetes Cluster"
+    },
+    "provisionType": {
+      "id": 6,
+      "code": "manual",
+      "name": "Manual"
+    },
+    "offlineSupported": false,
+    "optionTypes": [
+      {
+        "fieldName": "sshMasterHosts"
+      },
+      {
+        "fieldName": "sshWorkerHosts"
+      },
+      {
+        "fieldName": "sshPort"
+      },
+      {
+        "fieldName": "sshUsername"
+      },
+      {
+        "fieldName": "sshPassword"
+      },
+      {
+        "fieldName": "provisionKey"
+      },
+      {
+        "fieldName": "lvmEnabled"
+      },
+      {
+        "fieldName": "dataDevice"
+      },
+      {
+        "fieldName": "softwareRaid"
+      },
+      {
+        "fieldName": "name"
+      },
+      {
+        "fieldName": "podCidr"
+      },
+      {
+        "fieldName": "serviceCidr"
+      }
+    ],
+    "computeServers": [
+      {
+        "nodeType": "master",
+        "nodeCount": 1,
+        "minNodeCount": 1,
+        "dynamicCount": false,
+        "priorityOrder": 0,
+        "computeServerType": {
+          "id": 59,
+          "code": "morpheusKubeMaster"
+        }
+      },
+      {
+        "nodeType": "worker",
+        "nodeCount": 3,
+        "minNodeCount": 1,
+        "dynamicCount": true,
+        "priorityOrder": 1,
+        "computeServerType": {
+          "id": 60,
+          "code": "morpheusKubeWorker"
+        }
+      }
+    ]
+  }
+}

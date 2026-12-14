@@ -1,6 +1,32 @@
 image:
+  templates:
+    # Not a field of the image: the filterType query parameter of the listing
+    # the name lookup goes through. The API's default, User, returns only
+    # user-uploaded images, which hid every synced and system image from a
+    # lookup by name.
+    filter_type:
+      string:
+        computed_optional_required: optional
+        description: >-
+          Which images a lookup by `name` considers. Defaults to `All`,
+          which differs from the API's own default of `User`: the API returns
+          only user-uploaded images unless told otherwise, hiding synced and
+          system images — including the cloud-provided images most instances
+          are provisioned from.
+
+
+          `User` restores the API's default, `Synced` considers only images
+          synced from a cloud, `System` only system images. Where images of
+          several sources share a name and type, narrow with this rather than
+          `image_type`. Ignored when looking up by `id`.
+        validators:
+          - custom:
+              imports:
+                - path: github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator
+              schema_definition: stringvalidator.OneOf("All", "User", "Synced", "System")
   moves:
   - virtual_image: ""
+  - template-filter_type: filter_type              # (components/parameters/filterType.yaml) the listing's parameter
   - accounts: tenants
   - config.azure_reference_virtual_image_configuration: config_azure
   - os_type.id: os_type_id
@@ -33,6 +59,7 @@ image:
       conflicts_with: 
         - name
         - image_type
+        - filter_type
     name:
       string_length_at_least: 1
       computed_optional_required: computed_optional

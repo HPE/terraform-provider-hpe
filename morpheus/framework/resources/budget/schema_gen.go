@@ -4,8 +4,11 @@ package budget
 
 import (
 	"context"
+	"regexp"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -26,6 +29,23 @@ func BudgetResourceSchema(ctx context.Context) schema.Schema {
 				Description:         "The ID of the resource the budget is scoped to (the group, cloud, or user matching scope). Leave unset when scope is account.",
 				MarkdownDescription: "The ID of the resource the budget is scoped to (the group, cloud, or user matching scope). Leave unset when scope is account.",
 			},
+			"average_cost": schema.Float64Attribute{
+				Computed:            true,
+				Description:         "The total divided by the number of intervals in the period, in `currency`.",
+				MarkdownDescription: "The total divided by the number of intervals in the period, in `currency`.",
+			},
+			"costs": schema.ListAttribute{
+				ElementType:         types.Float64Type,
+				Optional:            true,
+				Computed:            true,
+				Description:         "The budget amount for each interval of the period, in the account's currency (`currency`): one value for `interval = \"year\"`, four per year for `quarter`, twelve per year for `month` — 12 for a yearly budget with monthly intervals, 24 for a two-year custom period. Decimals are accepted. Every interval needs its amount: a single amount is not spread over the intervals, so repeat it for the same amount in each. A budget created without `costs` has no amounts (`costs` reads as an empty list). Removing `costs` from an existing budget keeps its current amounts; set explicit zeros to clear them.",
+				MarkdownDescription: "The budget amount for each interval of the period, in the account's currency (`currency`): one value for `interval = \"year\"`, four per year for `quarter`, twelve per year for `month` — 12 for a yearly budget with monthly intervals, 24 for a two-year custom period. Decimals are accepted. Every interval needs its amount: a single amount is not spread over the intervals, so repeat it for the same amount in each. A budget created without `costs` has no amounts (`costs` reads as an empty list). Removing `costs` from an existing budget keeps its current amounts; set explicit zeros to clear them.",
+			},
+			"currency": schema.StringAttribute{
+				Computed:            true,
+				Description:         "The currency the amounts are in — the account's currency setting, not a property of the budget.",
+				MarkdownDescription: "The currency the amounts are in — the account's currency setting, not a property of the budget.",
+			},
 			"description": schema.StringAttribute{
 				Optional:            true,
 				Description:         "The description of the budget.",
@@ -40,8 +60,22 @@ func BudgetResourceSchema(ctx context.Context) schema.Schema {
 			},
 			"end_date": schema.StringAttribute{
 				Optional:            true,
-				Description:         "The end date of the budget.",
-				MarkdownDescription: "The end date of the budget.",
+				Description:         "The last day of a custom budget period, as `YYYY-MM-DD`. It must be the last day of a month: the appliance extends the period to the end of the month, so any other day is refused. Set with `start_date` instead of `year`; the period must be exactly 1, 2 or 3 whole years.",
+				MarkdownDescription: "The last day of a custom budget period, as `YYYY-MM-DD`. It must be the last day of a month: the appliance extends the period to the end of the month, so any other day is refused. Set with `start_date` instead of `year`; the period must be exactly 1, 2 or 3 whole years.",
+				Validators: []validator.String{
+					stringvalidator.AlsoRequires(path.Expressions{path.MatchRoot("start_date")}...),
+					stringvalidator.ConflictsWith(path.Expressions{path.MatchRoot("year")}...),
+					stringvalidator.RegexMatches(regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`), "must be a date in the form YYYY-MM-DD"),
+				},
+			},
+			"forecast_type_id": schema.Int64Attribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "The ID of the forecast model used to project spend against the budget (one of the `forecastTypes` option source values, for example through the `hpe_morpheus_option_source_values` data source). Unset for no forecast. Remove it to clear; a budget that already has a forecast model keeps it when the attribute was never set.",
+				MarkdownDescription: "The ID of the forecast model used to project spend against the budget (one of the `forecastTypes` option source values, for example through the `hpe_morpheus_option_source_values` data source). Unset for no forecast. Remove it to clear; a budget that already has a forecast model keeps it when the attribute was never set.",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"id": schema.Int64Attribute{
 				Computed:            true,
@@ -93,13 +127,26 @@ func BudgetResourceSchema(ctx context.Context) schema.Schema {
 			},
 			"start_date": schema.StringAttribute{
 				Optional:            true,
-				Description:         "The start date of the budget.",
-				MarkdownDescription: "The start date of the budget.",
+				Description:         "The first day of a custom budget period, as `YYYY-MM-DD`. It must be the first day of a month: the appliance lays the period out in whole months, so any other day is refused. Set with `end_date` instead of `year` for a budget that does not follow a calendar year.",
+				MarkdownDescription: "The first day of a custom budget period, as `YYYY-MM-DD`. It must be the first day of a month: the appliance lays the period out in whole months, so any other day is refused. Set with `end_date` instead of `year` for a budget that does not follow a calendar year.",
+				Validators: []validator.String{
+					stringvalidator.AlsoRequires(path.Expressions{path.MatchRoot("end_date")}...),
+					stringvalidator.ConflictsWith(path.Expressions{path.MatchRoot("year")}...),
+					stringvalidator.RegexMatches(regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`), "must be a date in the form YYYY-MM-DD"),
+				},
+			},
+			"total_cost": schema.Float64Attribute{
+				Computed:            true,
+				Description:         "The sum of `costs`, in `currency`.",
+				MarkdownDescription: "The sum of `costs`, in `currency`.",
 			},
 			"year": schema.Int64Attribute{
 				Optional:            true,
-				Description:         "The year of the budget.",
-				MarkdownDescription: "The year of the budget.",
+				Description:         "The calendar year the budget covers. Leave unset and give `start_date` and `end_date` for a custom period instead. One or the other is required.",
+				MarkdownDescription: "The calendar year the budget covers. Leave unset and give `start_date` and `end_date` for a custom period instead. One or the other is required.",
+				Validators: []validator.Int64{
+					int64validator.ConflictsWith(path.Expressions{path.MatchRoot("start_date"), path.MatchRoot("end_date")}...),
+				},
 			},
 		},
 		Description:         "Manages a Morpheus Budget resource.",
@@ -108,14 +155,19 @@ func BudgetResourceSchema(ctx context.Context) schema.Schema {
 }
 
 type BudgetModel struct {
-	AssociatedResourceId types.Int64  `tfsdk:"associated_resource_id"`
-	Description          types.String `tfsdk:"description"`
-	Enabled              types.Bool   `tfsdk:"enabled"`
-	EndDate              types.String `tfsdk:"end_date"`
-	Id                   types.Int64  `tfsdk:"id"`
-	Interval             types.String `tfsdk:"interval"`
-	Name                 types.String `tfsdk:"name"`
-	Scope                types.String `tfsdk:"scope"`
-	StartDate            types.String `tfsdk:"start_date"`
-	Year                 types.Int64  `tfsdk:"year"`
+	AssociatedResourceId types.Int64   `tfsdk:"associated_resource_id"`
+	AverageCost          types.Float64 `tfsdk:"average_cost"`
+	Costs                types.List    `tfsdk:"costs"`
+	Currency             types.String  `tfsdk:"currency"`
+	Description          types.String  `tfsdk:"description"`
+	Enabled              types.Bool    `tfsdk:"enabled"`
+	EndDate              types.String  `tfsdk:"end_date"`
+	ForecastTypeId       types.Int64   `tfsdk:"forecast_type_id"`
+	Id                   types.Int64   `tfsdk:"id"`
+	Interval             types.String  `tfsdk:"interval"`
+	Name                 types.String  `tfsdk:"name"`
+	Scope                types.String  `tfsdk:"scope"`
+	StartDate            types.String  `tfsdk:"start_date"`
+	TotalCost            types.Float64 `tfsdk:"total_cost"`
+	Year                 types.Int64   `tfsdk:"year"`
 }

@@ -89,6 +89,7 @@ func getGroupAsState(
 	state.Code = convert.StrToType(g.Group.Code.Get())
 	state.Location = convert.StrToType(g.Group.Location.Get())
 	state.Labels = convert.StrSliceToSet(g.Group.Labels)
+	readIntegrationSettings(&state, g.Group.Config)
 
 	// Use the plan to avoid sorting issues from the API
 	if !plan.CloudIds.IsUnknown() && !plan.CloudIds.IsNull() {
@@ -193,6 +194,10 @@ func (r *Resource) Create(
 		}
 
 		addGroup.Labels = labels
+	}
+
+	if cfg := integrationSettingsForCreate(plan); cfg != nil {
+		addGroup.Config = cfg
 	}
 
 	client, err := r.NewClient(ctx)
@@ -348,6 +353,10 @@ func (r *Resource) Update(
 
 	if sendLabels {
 		updateGroup.Labels = labels
+	}
+
+	if cfg := integrationSettingsForUpdate(plan, state, pending); cfg != nil {
+		updateGroup.Config = cfg
 	}
 
 	client, err := r.NewClient(ctx)

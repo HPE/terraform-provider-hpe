@@ -1,0 +1,19 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: "Morpheus"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+~> Actions need **Terraform 1.14 or later**; an older Terraform rejects the `action` block. See the [actions guide](../guides/actions) for how to invoke them.
+
+## Example Usage
+
+{{ tffile "examples/actions/morpheus_cloud_refresh/action.tf" }}
+
+The standard refresh is the cloud's periodic sync run now; the action waits for it by default, until the cloud reports a status recorded after the refresh, and fails if that status is an error. The `daily` and `costing` modes queue the corresponding background job, which does not report on the cloud, so the action returns as soon as it is queued. A disabled cloud cannot be refreshed.
+
+{{ .SchemaMarkdown | trimspace }}

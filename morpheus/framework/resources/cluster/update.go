@@ -35,8 +35,16 @@ func (r *Resource) Update(
 		return
 	}
 
-	// Get timeout from HCL if set, the default is 45 minutes
-	updateTimeout, diags := plan.Timeouts.Update(ctx, 45*time.Minute)
+	// Get timeout from HCL if set, the default is 45 minutes (90 for HKS,
+	// where an update may add workers, and for an HVM cluster whose hosts
+	// are managed, where one added host can take an hour on an SDN-enabled
+	// cluster and an evacuated removal three quarters of one; hosts are
+	// handled one after another, so a change to several needs timeouts.update).
+	defaultTimeout := 45 * time.Minute
+	if usesHKS(plan) || usesHVMHosts(plan) {
+		defaultTimeout = hksDefaultTimeout
+	}
+	updateTimeout, diags := plan.Timeouts.Update(ctx, defaultTimeout)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -192,6 +200,18 @@ func (r *Resource) Update(
 
 		return
 	}
+	if discardsHVMHosts(state, plan) {
+		resp.Diagnostics.AddError("Cannot discard managed HVM membership", "Keep server.ssh_hosts configured; no changes made.")
+
+		return
+	}
+	if usesHVMHosts(plan) && !plan.Server.SshHosts.Equal(state.Server.SshHosts) {
+		if err := verifyHVMScalingTarget(ctx, client, id, plan.LayoutId.ValueInt64()); err != nil {
+			resp.Diagnostics.AddError("Cannot update HVM membership", err.Error())
+
+			return
+		}
+	}
 
 	// Gate the HVM 2.0 network fields on the selected layout's clusterVersion.
 	// layout_id is requires_replace, so the layout cannot change in place --
@@ -209,15 +229,49 @@ func (r *Resource) Update(
 		}
 	}
 
-	_, httpResp, err := client.ClustersAPI.UpdateCluster(ctx, id).
-		UpdateClusterRequest(*updateClusterReq).Execute()
-	if err != nil || httpResp.StatusCode != http.StatusOK {
-		resp.Diagnostics.AddError(
-			updateOperation,
-			fmt.Sprintf("cluster %d PUT failed: ", id)+errfmt.ErrMsg(err, httpResp),
-		)
+	// Membership-only HVM updates must not resend unrelated cluster settings.
+	// Besides avoiding unnecessary work, this prevents overwriting changes
+	// made by another operator while a host is being added or removed.
+	membershipOnlyHVM := usesHVMHosts(plan) && plan.Name.Equal(state.Name) && plan.Description.Equal(state.Description) &&
+		plan.Labels.Equal(state.Labels) && plan.ConfigHvm.Equal(state.ConfigHvm) && plan.Config.Equal(state.Config)
+	if !membershipOnlyHVM {
+		_, httpResp, err := client.ClustersAPI.UpdateCluster(ctx, id).
+			UpdateClusterRequest(*updateClusterReq).Execute()
+		if err != nil || httpResp == nil || httpResp.StatusCode != http.StatusOK {
+			resp.Diagnostics.AddError(updateOperation, fmt.Sprintf("cluster %d PUT failed: ", id)+errfmt.ErrMsg(err, httpResp))
 
-		return
+			return
+		}
+	}
+
+	// HKS manual workers are the one in-place config_hks change, and an HVM
+	// cluster's hosts the one in-place server.ssh_hosts change. On failure the
+	// prior state is kept, and a re-apply resumes the reconciliation.
+	if usesHKSManual(ctx, plan) {
+		var config ClusterModel
+
+		resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		resp.Diagnostics.Append(reconcileHKSWorkers(ctx, client, id, state, plan, config)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	if usesHVMHosts(plan) && !state.Server.IsNull() && !plan.Server.SshHosts.Equal(state.Server.SshHosts) {
+		var config ClusterModel
+
+		resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		resp.Diagnostics.Append(reconcileHVMHosts(ctx, client, id, state, plan, config, resp.Private)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 	}
 
 	// The SSH password cannot be updated (a change replaces the cluster); an
@@ -241,8 +295,8 @@ func (r *Resource) Update(
 			// actual attached profile -- rather than leaving stale pre-update
 			// values that would reappear as spurious diffs. The host-profile
 			// reconcile failure is still surfaced through the diagnostics.
-			if rb, found, rdiag := getClusterAsState(
-				ctx, id, client, plan,
+			if rb, _, found, rdiag := getClusterAsState(
+				ctx, id, client, plan, false,
 			); found && !rdiag.HasError() {
 				resp.Diagnostics.Append(resp.State.Set(ctx, &rb)...)
 			} else {
@@ -255,7 +309,7 @@ func (r *Resource) Update(
 		}
 	}
 
-	updatedState, found, diag := getClusterAsState(ctx, id, client, plan)
+	updatedState, read, found, diag := getClusterAsState(ctx, id, client, plan, false)
 	if resp.Diagnostics.Append(diag...); resp.Diagnostics.HasError() {
 		return
 	}
@@ -278,7 +332,7 @@ func (r *Resource) Update(
 	// state move together, and re-baseline the appliance-hash drift detection
 	// off a fresh read of the cluster's hosts (see write_only.go).
 	resp.Diagnostics.Append(wo.StoreObserved(ctx, resp.Private, req.Config,
-		clusterHostHashes(ctx, client, id))...)
+		driftDigest(ctx, client, id, updatedState, read))...)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &updatedState)...)
 }

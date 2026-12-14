@@ -33,65 +33,68 @@ type UpdateHost200ResponseServer struct {
 	Hostname         *string                                        `json:"hostname,omitempty"`
 	ParentServer     *AddBaremetalHost200ResponseServerParentServer `json:"parentServer,omitempty"`
 	// Host placement strategy for the virtual machine. `auto` lets Morpheus choose the host, `failover` keeps the VM on its current host but allows automatic failover, and `pinned` pins the VM to a specific preferred host.
-	PlacementStrategy        NullableString                                            `json:"placementStrategy,omitempty"`
-	PreferredParentServer    *AddBaremetalHost200ResponseServerPreferredParentServer   `json:"preferredParentServer,omitempty"`
-	AccountId                *int64                                                    `json:"accountId,omitempty"`
-	Account                  *AddBaremetalHost200ResponseServerAccount                 `json:"account,omitempty"`
-	Owner                    *AddBaremetalHost200ResponseServerOwner                   `json:"owner,omitempty"`
-	Zone                     *AddBaremetalHost200ResponseServerZone                    `json:"zone,omitempty"`
-	Plan                     *AddBaremetalHost200ResponseServerPlan                    `json:"plan,omitempty"`
-	ComputeServerType        *AddBaremetalHost200ResponseServerComputeServerType       `json:"computeServerType,omitempty"`
-	Visibility               *string                                                   `json:"visibility,omitempty"`
-	Description              NullableString                                            `json:"description,omitempty"`
-	ZoneId                   *int64                                                    `json:"zoneId,omitempty"`
-	SiteId                   *int64                                                    `json:"siteId,omitempty"`
-	ResourcePoolId           NullableInt64                                             `json:"resourcePoolId,omitempty"`
-	FolderId                 NullableInt64                                             `json:"folderId,omitempty"`
-	SshHost                  NullableString                                            `json:"sshHost,omitempty"`
-	SshPort                  *int64                                                    `json:"sshPort,omitempty"`
-	ExternalIp               NullableString                                            `json:"externalIp,omitempty"`
-	InternalIp               NullableString                                            `json:"internalIp,omitempty"`
-	VolumeId                 NullableString                                            `json:"volumeId,omitempty"`
-	Platform                 NullableString                                            `json:"platform,omitempty"`
-	PlatformVersion          NullableString                                            `json:"platformVersion,omitempty"`
-	SshUsername              NullableString                                            `json:"sshUsername,omitempty"`
-	SshPassword              NullableString                                            `json:"sshPassword,omitempty"`
-	SshPasswordHash          NullableString                                            `json:"sshPasswordHash,omitempty"`
-	SshKeyPair               *AddBaremetalHost200ResponseServerSshKeyPair              `json:"sshKeyPair,omitempty"`
-	OsDevice                 *string                                                   `json:"osDevice,omitempty"`
-	OsType                   *string                                                   `json:"osType,omitempty"`
-	DataDevice               *string                                                   `json:"dataDevice,omitempty"`
-	LvmEnabled               *bool                                                     `json:"lvmEnabled,omitempty"`
-	ApiKey                   *string                                                   `json:"apiKey,omitempty"`
-	SoftwareRaid             *bool                                                     `json:"softwareRaid,omitempty"`
-	DateCreated              *time.Time                                                `json:"dateCreated,omitempty"`
-	LastUpdated              *time.Time                                                `json:"lastUpdated,omitempty"`
-	Stats                    *AddBaremetalHost200ResponseServerStats                   `json:"stats,omitempty"`
-	Status                   *string                                                   `json:"status,omitempty"`
-	StatusMessage            NullableString                                            `json:"statusMessage,omitempty"`
-	ErrorMessage             NullableString                                            `json:"errorMessage,omitempty"`
-	StatusDate               NullableTime                                              `json:"statusDate,omitempty"`
-	StatusPercent            NullableString                                            `json:"statusPercent,omitempty"`
-	StatusEta                NullableString                                            `json:"statusEta,omitempty"`
-	PowerState               *string                                                   `json:"powerState,omitempty"`
-	MaintenanceMode          NullableBool                                              `json:"maintenanceMode,omitempty"`
-	Managed                  *bool                                                     `json:"managed,omitempty"`
-	DisplayName              NullableString                                            `json:"displayName,omitempty"`
-	AgentInstalled           *bool                                                     `json:"agentInstalled,omitempty"`
-	LastAgentUpdate          NullableString                                            `json:"lastAgentUpdate,omitempty"`
-	AgentVersion             NullableString                                            `json:"agentVersion,omitempty"`
-	GuestAgentStatus         NullableString                                            `json:"guestAgentStatus,omitempty"`
-	MaxCores                 *int64                                                    `json:"maxCores,omitempty"`
-	CoresPerSocket           NullableInt64                                             `json:"coresPerSocket,omitempty"`
-	MaxMemory                *int64                                                    `json:"maxMemory,omitempty"`
-	MaxStorage               *int64                                                    `json:"maxStorage,omitempty"`
-	MaxCpu                   NullableInt64                                             `json:"maxCpu,omitempty"`
-	MaxGpus                  NullableInt64                                             `json:"maxGpus,omitempty"`
-	ManageInternalFirewall   *bool                                                     `json:"manageInternalFirewall,omitempty"`
-	EnableLogs               *bool                                                     `json:"enableLogs,omitempty"`
-	HourlyCost               *float32                                                  `json:"hourlyCost,omitempty"`
-	HourlyPrice              *float32                                                  `json:"hourlyPrice,omitempty"`
-	SourceImage              *AddBaremetalHost200ResponseServerSourceImage             `json:"sourceImage,omitempty"`
+	PlacementStrategy      NullableString                                          `json:"placementStrategy,omitempty"`
+	PreferredParentServer  *AddBaremetalHost200ResponseServerPreferredParentServer `json:"preferredParentServer,omitempty"`
+	AccountId              *int64                                                  `json:"accountId,omitempty"`
+	Account                *AddBaremetalHost200ResponseServerAccount               `json:"account,omitempty"`
+	Owner                  *AddBaremetalHost200ResponseServerOwner                 `json:"owner,omitempty"`
+	Zone                   *AddBaremetalHost200ResponseServerZone                  `json:"zone,omitempty"`
+	Plan                   *AddBaremetalHost200ResponseServerPlan                  `json:"plan,omitempty"`
+	ComputeServerType      *AddBaremetalHost200ResponseServerComputeServerType     `json:"computeServerType,omitempty"`
+	Visibility             *string                                                 `json:"visibility,omitempty"`
+	Description            NullableString                                          `json:"description,omitempty"`
+	ZoneId                 *int64                                                  `json:"zoneId,omitempty"`
+	SiteId                 *int64                                                  `json:"siteId,omitempty"`
+	ResourcePoolId         NullableInt64                                           `json:"resourcePoolId,omitempty"`
+	FolderId               NullableInt64                                           `json:"folderId,omitempty"`
+	SshHost                NullableString                                          `json:"sshHost,omitempty"`
+	SshPort                *int64                                                  `json:"sshPort,omitempty"`
+	ExternalIp             NullableString                                          `json:"externalIp,omitempty"`
+	InternalIp             NullableString                                          `json:"internalIp,omitempty"`
+	VolumeId               NullableString                                          `json:"volumeId,omitempty"`
+	Platform               NullableString                                          `json:"platform,omitempty"`
+	PlatformVersion        NullableString                                          `json:"platformVersion,omitempty"`
+	SshUsername            NullableString                                          `json:"sshUsername,omitempty"`
+	SshPassword            NullableString                                          `json:"sshPassword,omitempty"`
+	SshPasswordHash        NullableString                                          `json:"sshPasswordHash,omitempty"`
+	SshKeyPair             *AddBaremetalHost200ResponseServerSshKeyPair            `json:"sshKeyPair,omitempty"`
+	OsDevice               *string                                                 `json:"osDevice,omitempty"`
+	OsType                 *string                                                 `json:"osType,omitempty"`
+	DataDevice             *string                                                 `json:"dataDevice,omitempty"`
+	LvmEnabled             *bool                                                   `json:"lvmEnabled,omitempty"`
+	ApiKey                 *string                                                 `json:"apiKey,omitempty"`
+	SoftwareRaid           *bool                                                   `json:"softwareRaid,omitempty"`
+	DateCreated            *time.Time                                              `json:"dateCreated,omitempty"`
+	LastUpdated            *time.Time                                              `json:"lastUpdated,omitempty"`
+	Stats                  *AddBaremetalHost200ResponseServerStats                 `json:"stats,omitempty"`
+	Status                 *string                                                 `json:"status,omitempty"`
+	StatusMessage          NullableString                                          `json:"statusMessage,omitempty"`
+	ErrorMessage           NullableString                                          `json:"errorMessage,omitempty"`
+	StatusDate             NullableTime                                            `json:"statusDate,omitempty"`
+	StatusPercent          NullableString                                          `json:"statusPercent,omitempty"`
+	StatusEta              NullableString                                          `json:"statusEta,omitempty"`
+	PowerState             *string                                                 `json:"powerState,omitempty"`
+	MaintenanceMode        NullableBool                                            `json:"maintenanceMode,omitempty"`
+	Managed                *bool                                                   `json:"managed,omitempty"`
+	DisplayName            NullableString                                          `json:"displayName,omitempty"`
+	AgentInstalled         *bool                                                   `json:"agentInstalled,omitempty"`
+	LastAgentUpdate        NullableString                                          `json:"lastAgentUpdate,omitempty"`
+	AgentVersion           NullableString                                          `json:"agentVersion,omitempty"`
+	GuestAgentStatus       NullableString                                          `json:"guestAgentStatus,omitempty"`
+	MaxCores               *int64                                                  `json:"maxCores,omitempty"`
+	CoresPerSocket         NullableInt64                                           `json:"coresPerSocket,omitempty"`
+	MaxMemory              *int64                                                  `json:"maxMemory,omitempty"`
+	MaxStorage             *int64                                                  `json:"maxStorage,omitempty"`
+	MaxCpu                 NullableInt64                                           `json:"maxCpu,omitempty"`
+	MaxGpus                NullableInt64                                           `json:"maxGpus,omitempty"`
+	ManageInternalFirewall *bool                                                   `json:"manageInternalFirewall,omitempty"`
+	EnableLogs             *bool                                                   `json:"enableLogs,omitempty"`
+	HourlyCost             *float32                                                `json:"hourlyCost,omitempty"`
+	HourlyPrice            *float32                                                `json:"hourlyPrice,omitempty"`
+	SourceImage            *AddBaremetalHost200ResponseServerSourceImage           `json:"sourceImage,omitempty"`
+	ServerGroup            *AddBaremetalHost200ResponseServerServerGroup           `json:"serverGroup,omitempty"`
+	// The host's status as a member of its cluster, when the cluster reports one; null when the host is not a member or no membership status is reported.
+	ServerGroupMemberStatus  NullableString                                            `json:"serverGroupMemberStatus,omitempty"`
 	ServerOs                 *AddBaremetalHost200ResponseServerServerOs                `json:"serverOs,omitempty"`
 	Volumes                  []AddBaremetalHost200ResponseServerVolumesInner           `json:"volumes,omitempty"`
 	Controllers              []AddBaremetalHost200ResponseServerControllersInner       `json:"controllers,omitempty"`
@@ -328,6 +331,12 @@ func (o UpdateHost200ResponseServer) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.SourceImage) {
 		toSerialize["sourceImage"] = o.SourceImage
+	}
+	if !IsNil(o.ServerGroup) {
+		toSerialize["serverGroup"] = o.ServerGroup
+	}
+	if o.ServerGroupMemberStatus.IsSet() {
+		toSerialize["serverGroupMemberStatus"] = o.ServerGroupMemberStatus.Get()
 	}
 	if !IsNil(o.ServerOs) {
 		toSerialize["serverOs"] = o.ServerOs

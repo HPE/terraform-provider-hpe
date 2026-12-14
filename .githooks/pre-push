@@ -148,6 +148,23 @@ EOF
     exit 1
   fi
 
+  # `terraform providers schema` describes the provider's actions only from
+  # 1.14; an older CLI leaves tfplugindocs unable to render their pages
+  # ("action ... does not exist").
+  tf_version="$(terraform version -json 2>/dev/null | sed -n 's/.*"terraform_version": *"\([0-9][0-9.]*\)".*/\1/p' | head -1)"
+  if [ -n "$tf_version" ] && [ "$(printf '%s\n' "1.14.0" "$tf_version" | sort -V | head -1)" != "1.14.0" ]; then
+    cat >&2 <<EOF
+pre-push: terraform $tf_version found -- \`make docs\` needs 1.14 or later (the
+provider's actions are only described by \`terraform providers schema\` from 1.14).
+
+Upgrade it (https://developer.hashicorp.com/terraform/install), then retry
+the push. To bypass just this gate once:
+
+    SKIP_DOCS=1 git push
+EOF
+    exit 1
+  fi
+
   echo "pre-push: running 'make docs' (about a minute)..." >&2
   if ! make docs; then
     cat >&2 <<'EOF'

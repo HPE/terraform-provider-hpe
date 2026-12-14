@@ -79,7 +79,7 @@ type ClusterWorkers struct {
 	MaxCpu                   *int64                           `json:"maxCpu,omitempty"`
 	HourlyPrice              *float32                         `json:"hourlyPrice,omitempty"`
 	SourceImage              *ClusterMastersSourceImage       `json:"sourceImage,omitempty"`
-	ServerOs                 NullableString                   `json:"serverOs,omitempty"`
+	ServerOs                 *ClusterMastersServerOs          `json:"serverOs,omitempty"`
 	Volumes                  []ClusterMastersVolumesInner     `json:"volumes,omitempty"`
 	Controllers              []map[string]interface{}         `json:"controllers,omitempty"`
 	Interfaces               []ClusterMastersInterfacesInner  `json:"interfaces,omitempty"`
@@ -277,8 +277,8 @@ func (o ClusterWorkers) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.SourceImage) {
 		toSerialize["sourceImage"] = o.SourceImage
 	}
-	if o.ServerOs.IsSet() {
-		toSerialize["serverOs"] = o.ServerOs.Get()
+	if !IsNil(o.ServerOs) {
+		toSerialize["serverOs"] = o.ServerOs
 	}
 	if !IsNil(o.Volumes) {
 		toSerialize["volumes"] = o.Volumes

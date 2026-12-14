@@ -1,0 +1,44 @@
+cypher_secret:
+  description: Reads a secret from the Morpheus Cypher `secret/` mount by its key.
+  # Path-shaped API (GET /api/cypher/{cypherPath}); every attribute is a
+  # template so the schema stays that of the SDKv2 data source this replaces
+  # (id int64, key, value, ttl). MORPH-21043.
+  templates:
+    id:
+      int64:
+        computed_optional_required: computed
+        description: The ID of the cypher secret.
+    key:
+      string:
+        computed_optional_required: required
+        description: The path of the secret within the `secret/` mount, without the `secret/` prefix.
+    value:
+      string:
+        computed_optional_required: computed
+        sensitive: true
+        description: The secret's value when it is a string; null for an object-mode secret.
+    value_json:
+      string:
+        computed_optional_required: computed
+        sensitive: true
+        description: The secret as a JSON object when it is stored in the cypher's object mode; null for a string secret.
+    ttl:
+      int64:
+        computed_optional_required: computed
+        description: The lease duration of the secret in seconds; 0 means it never expires.
+  moves:
+    - template-id: id                                  # (components/schemas/cypher.yaml id)
+    - template-key: key                                # (paths/api@cypher@id.yaml cypherPath, less the `secret/` mount)
+    - template-value: value                            # (paths/api@cypher@id.yaml GET data, string form)
+    - template-value_json: value_json                  # (paths/api@cypher@id.yaml GET data, object form)
+    - template-ttl: ttl                                # (paths/api@cypher@id.yaml GET lease_duration)
+  removes:
+    - cypher                                           # (components/schemas/cypher.yaml) the read envelope's record; id is the template
+    - cypher_path                                      # (paths/api@cypher@id.yaml path parameter) replaced by key
+    - data                                             # (GET response) replaced by value
+    - direction                                        # GET list parameter, not an attribute
+    - lease_duration                                   # (GET response) replaced by ttl
+    - lease_token                                      # GET parameter, not an attribute
+    - sort                                             # GET list parameter, not an attribute
+    - success                                          # response envelope
+    - type                                             # (GET response) always string for the secret mount

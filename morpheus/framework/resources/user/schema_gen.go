@@ -7,6 +7,7 @@ import (
 
 	"github.com/HPE/terraform-provider-hpe/utils/modifiers"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -21,6 +22,15 @@ func UserResourceSchema(ctx context.Context) schema.Schema {
 				Required:            true,
 				Description:         "Email address",
 				MarkdownDescription: "Email address",
+			},
+			"enabled": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "Whether the user can sign in. Set false to disable the account without removing it: the user's access tokens are deleted, their sessions are ended and the UI refuses the login. Set true to re-enable it. When not set, a new user is enabled and an existing user keeps its current setting. Do not disable the user the provider itself signs in as.",
+				MarkdownDescription: "Whether the user can sign in. Set false to disable the account without removing it: the user's access tokens are deleted, their sessions are ended and the UI refuses the login. Set true to re-enable it. When not set, a new user is enabled and an existing user keeps its current setting. Do not disable the user the provider itself signs in as.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"first_name": schema.StringAttribute{
 				Optional:            true,
@@ -173,6 +183,7 @@ func UserResourceSchema(ctx context.Context) schema.Schema {
 
 type UserModel struct {
 	Email                    types.String `tfsdk:"email"`
+	Enabled                  types.Bool   `tfsdk:"enabled"`
 	FirstName                types.String `tfsdk:"first_name"`
 	Id                       types.Int64  `tfsdk:"id"`
 	LastName                 types.String `tfsdk:"last_name"`

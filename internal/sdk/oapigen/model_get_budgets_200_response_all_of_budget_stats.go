@@ -20,8 +20,9 @@ var _ MappedNullable = &GetBudgets200ResponseAllOfBudgetStats{}
 
 // GetBudgets200ResponseAllOfBudgetStats struct for GetBudgets200ResponseAllOfBudgetStats
 type GetBudgets200ResponseAllOfBudgetStats struct {
-	Currency             *string                                               `json:"currency,omitempty"`
-	ConversionRate       *int64                                                `json:"conversionRate,omitempty"`
+	Currency *string `json:"currency,omitempty"`
+	// The rate the costs were converted to `currency` at; 1 when no conversion was needed.
+	ConversionRate       *float64                                              `json:"conversionRate,omitempty"`
 	Intervals            []GetBudgets200ResponseAllOfBudgetStatsIntervalsInner `json:"intervals,omitempty"`
 	Current              *GetBudgets200ResponseAllOfBudgetStatsCurrent         `json:"current,omitempty"`
 	AdditionalProperties map[string]interface{}                                `json:",remain"`

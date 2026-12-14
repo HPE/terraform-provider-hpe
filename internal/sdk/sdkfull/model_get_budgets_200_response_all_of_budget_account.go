@@ -53,51 +53,6 @@ func (o GetBudgets200ResponseAllOfBudgetAccount) ToMap() (map[string]interface{}
 	return toSerialize, nil
 }
 
-type NullableGetBudgets200ResponseAllOfBudgetAccount struct {
-	value *GetBudgets200ResponseAllOfBudgetAccount
-	isSet bool
-}
-
-func (v NullableGetBudgets200ResponseAllOfBudgetAccount) Get() *GetBudgets200ResponseAllOfBudgetAccount {
-	return v.value
-}
-
-func (v *NullableGetBudgets200ResponseAllOfBudgetAccount) Set(val *GetBudgets200ResponseAllOfBudgetAccount) {
-	v.value = val
-	v.isSet = true
-}
-
-func (v NullableGetBudgets200ResponseAllOfBudgetAccount) IsSet() bool {
-	return v.isSet
-}
-
-func (v *NullableGetBudgets200ResponseAllOfBudgetAccount) Unset() {
-	v.value = nil
-	v.isSet = false
-}
-
-func NewNullableGetBudgets200ResponseAllOfBudgetAccount(val *GetBudgets200ResponseAllOfBudgetAccount) *NullableGetBudgets200ResponseAllOfBudgetAccount {
-	return &NullableGetBudgets200ResponseAllOfBudgetAccount{value: val, isSet: true}
-}
-
-func (v NullableGetBudgets200ResponseAllOfBudgetAccount) MarshalJSON() ([]byte, error) {
-	return json.Marshal(v.value)
-}
-
-func (v *NullableGetBudgets200ResponseAllOfBudgetAccount) UnmarshalJSON(src []byte) error {
-	v.isSet = true
-	return json.Unmarshal(src, &v.value)
-}
-
-func (v NullableGetBudgets200ResponseAllOfBudgetAccount) UnmarshalMapstructure(data any) (any, error) {
-	if err := mapstructDecode(data, &v.value); err != nil {
-		return nil, err
-	}
-	v.isSet = true
-
-	return v, nil
-}
-
 func (o *GetBudgets200ResponseAllOfBudgetAccount) UnmarshalJSON(data []byte) (err error) {
 	return decode(data, &o)
 }

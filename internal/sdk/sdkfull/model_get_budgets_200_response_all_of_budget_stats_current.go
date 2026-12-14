@@ -22,8 +22,10 @@ var _ MappedNullable = &GetBudgets200ResponseAllOfBudgetStatsCurrent{}
 
 // GetBudgets200ResponseAllOfBudgetStatsCurrent struct for GetBudgets200ResponseAllOfBudgetStatsCurrent
 type GetBudgets200ResponseAllOfBudgetStatsCurrent struct {
-	EstimatedCost        NullableString         `json:"estimatedCost,omitempty"`
-	LastCost             NullableString         `json:"lastCost,omitempty"`
+	// The estimated spend of the current interval, in `currency`, rounded to two decimals; null when there is no invoice data.
+	EstimatedCost NullableFloat64 `json:"estimatedCost,omitempty"`
+	// The spend of the previous interval, in `currency`, rounded to two decimals; null when there is no invoice data.
+	LastCost             NullableFloat64        `json:"lastCost,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
 }
 

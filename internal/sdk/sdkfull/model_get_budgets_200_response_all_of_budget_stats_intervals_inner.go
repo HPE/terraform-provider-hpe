@@ -23,12 +23,23 @@ var _ MappedNullable = &GetBudgets200ResponseAllOfBudgetStatsIntervalsInner{}
 
 // GetBudgets200ResponseAllOfBudgetStatsIntervalsInner struct for GetBudgets200ResponseAllOfBudgetStatsIntervalsInner
 type GetBudgets200ResponseAllOfBudgetStatsIntervalsInner struct {
-	Index                *int64                 `json:"index,omitempty"`
-	Month                *string                `json:"month,omitempty"`
-	ShortName            *string                `json:"shortName,omitempty"`
-	ChartName            *string                `json:"chartName,omitempty"`
-	Budget               *int64                 `json:"budget,omitempty"`
-	Cost                 *float32               `json:"cost,omitempty"`
+	Index *int64 `json:"index,omitempty"`
+	// The month, for a monthly budget.
+	Month *string `json:"month,omitempty"`
+	// The quarter (`q1`…`q4`), for a quarterly budget.
+	Quarter     *string `json:"quarter,omitempty"`
+	QuarterName *string `json:"quarterName,omitempty"`
+	// The year (`Y1`, `Y2`…), for a yearly budget.
+	Year      *string `json:"year,omitempty"`
+	ShortYear *string `json:"shortYear,omitempty"`
+	ShortName *string `json:"shortName,omitempty"`
+	ChartName *string `json:"chartName,omitempty"`
+	// The budgeted amount for the interval, in the budget's currency.
+	Budget *float64 `json:"budget,omitempty"`
+	// The amount spent in the interval, in the budget's currency.
+	Cost *float64 `json:"cost,omitempty"`
+	// The forecast spend of an interval without actual spend yet (the actual spend where there is some); present when the budget has a forecast model.
+	Forecast             *float64               `json:"forecast,omitempty"`
 	StartDate            *time.Time             `json:"startDate,omitempty"`
 	EndDate              *time.Time             `json:"endDate,omitempty"`
 	AdditionalProperties map[string]interface{} `json:",remain"`
@@ -52,6 +63,18 @@ func (o GetBudgets200ResponseAllOfBudgetStatsIntervalsInner) ToMap() (map[string
 	if !IsNil(o.Month) {
 		toSerialize["month"] = o.Month
 	}
+	if !IsNil(o.Quarter) {
+		toSerialize["quarter"] = o.Quarter
+	}
+	if !IsNil(o.QuarterName) {
+		toSerialize["quarterName"] = o.QuarterName
+	}
+	if !IsNil(o.Year) {
+		toSerialize["year"] = o.Year
+	}
+	if !IsNil(o.ShortYear) {
+		toSerialize["shortYear"] = o.ShortYear
+	}
 	if !IsNil(o.ShortName) {
 		toSerialize["shortName"] = o.ShortName
 	}
@@ -63,6 +86,9 @@ func (o GetBudgets200ResponseAllOfBudgetStatsIntervalsInner) ToMap() (map[string
 	}
 	if !IsNil(o.Cost) {
 		toSerialize["cost"] = o.Cost
+	}
+	if !IsNil(o.Forecast) {
+		toSerialize["forecast"] = o.Forecast
 	}
 	if !IsNil(o.StartDate) {
 		toSerialize["startDate"] = o.StartDate
